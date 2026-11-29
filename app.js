@@ -1583,6 +1583,25 @@
             oninput: e => { const v = e.target.value.replace(/\n/g, ' '); if (v !== e.target.value) e.target.value = v; row[c.id] = v; changed(); } }));
         }
         const el = input(c.type || 'text', row[c.id], v => { row[c.id] = v; }, 2);
+        if (c.type === 'number' && c.rowMax && i !== undefined) {
+          // 줄마다 따로 정하는 최대값: [값] / [최대] — 비워 두면 열에 정한 최대값(수식)을 씀
+          const own = row._max && row._max[c.id];
+          let maxEl;
+          if (readonly) maxEl = computedCell(r => r.rowMax(s.id, i, c.id));
+          else {
+            let fallback = '';
+            try { if (c.max !== undefined && String(c.max).trim() !== '') fallback = E.format(E.makeResolver(template, sheet).rowEvaluate(s.id, i, c.max)); } catch {}
+            maxEl = h('input', { type: 'number', class: 'row-max', value: own ?? '', placeholder: fallback || '최대', title: '이 줄의 최대값',
+              oninput: e => {
+                const v = e.target.value;
+                row._max = row._max || {};
+                if (v === '') delete row._max[c.id]; else row._max[c.id] = Number(v);
+                if (!Object.keys(row._max).length) delete row._max;
+                changed();
+              } });
+          }
+          return h('div', { class: 'with-max cell-max' }, el, h('span', { class: 'slash' }, '/'), maxEl);
+        }
         if (c.type === 'number' && c.max !== undefined && String(c.max).trim() !== '' && i !== undefined) {
           // 숫자 열의 최대값: [값] / [최대] (같은 줄의 다른 열로 계산할 수도 있음)
           return h('div', { class: 'with-max cell-max' }, el, h('span', { class: 'slash' }, '/'),

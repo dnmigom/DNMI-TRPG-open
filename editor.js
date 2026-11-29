@@ -399,6 +399,15 @@
       if (!activeInput) return;
       const ctx = activeInput._ctx;
       const fields = allFields().filter(f => f.id && f !== ctx.field);
+      const rowNameChips = allLists().filter(l => l.rowNames).flatMap(l => {
+        const nc = l.columns.find(c => c.id === l.nameCol) || l.columns[0];
+        if (!nc) return [];
+        return (l.defaultRows || []).flatMap(row => {
+          const rn = String(row[nc.id] ?? '').replace(/[^\p{L}\p{N}_]/gu, '');
+          if (!rn) return [];
+          return l.columns.filter(c => c !== nc && c.id).map(c => chip(`${rn} ${c.label || c.id}`, `수식 이름: ${rn}_${c.id} — ${l.title || l.id} 표의 "${row[nc.id]}" 줄`, () => insert(`${rn}_${c.id}`), 'ref'));
+        });
+      });
       const listChips = allLists().flatMap(l => [
         chip(`${l.title || l.id} 줄 수`, `개수("${l.id}")`, () => insert(`개수("${l.id}")`), 'list'),
         // 글자·선택 목록 열: 그 열에 특정 이름이 있는지 (있으면 1) → 만약(…, 2, 0) 처럼 써요
@@ -417,6 +426,7 @@
           .map(c => chip(c.label || c.id, `수식 이름: ${c.id}`, () => insert(c.id), 'ref'))) : null,
         group('칸', fields.map(f => chip(labelOf(f), `수식 이름: ${f.id}`, () => insert(f.id), 'ref'))),
         group('표', listChips),
+        group('표 칸 (줄 이름)', rowNameChips),
         group('특기표 이름', allGrids().flatMap(g => [
           ...(g.colIds || []).map((id, c) => (id ? chip(`${g.title || g.id} ${[g.columns[c], (g.columnNames || [])[c]].filter(Boolean).join(' ')}열`, `수식 이름: ${id} — 이 열에서 습득한 특기 수`, () => insert(id), 'ref') : null)),
           ...(g.cellIds || []).flatMap((row, r) => (row || []).map((id, c) => (id ? chip(((g.cells[r] || [])[c]) || id, `수식 이름: ${id} — 이 특기의 달성치`, () => insert(id), 'ref') : null))),
@@ -634,7 +644,12 @@
           }),
           iconBtn('×', '열 삭제', () => { if (!colGuard(l, c)) return; l.columns.splice(i, 1); changed(); drawEditor(); }, 'danger')),
         kind === 'formula' ? formulaInput(c, 'formula', { list: l, col: c, prop: 'formula' }, '예: 기본 + 투자') : null,
-        kind === 'number' ? h('div', { class: 'mini-field' }, h('span', {}, '최대값 표시 (선택 · 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'),
+        kind === 'number' ? h('label', { class: 'mini-check', title: '캐릭터 시트의 표에서 줄마다 최대값을 직접 적을 수 있어요. 처음 줄에도 줄마다 최대값을 정해 둘 수 있어요.' },
+          h('input', { type: 'checkbox', checked: !!c.rowMax, onchange: e => { if (e.target.checked) c.rowMax = true; else delete c.rowMax; changed(); drawEditor(); } }),
+          '줄마다 최대값 따로 정하기') : null,
+        kind === 'number' ? h('div', { class: 'mini-field' }, h('span', {}, c.rowMax
+          ? '기본 최대값 (선택 · 줄마다 비워 두면 이 값. 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'
+          : '최대값 표시 (선택 · 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'),
           formulaInput(c, 'max', { list: l, col: c, prop: 'max', optional: true }, '예: 10 또는 기본 * 2')) : null,
         kind === 'select' ? h('label', { class: 'mini-field' }, h('span', {}, '선택지 (쉼표로 구분)'),
           h('input', { value: (c.options || []).join(', '), placeholder: '예: 주동작, 보조동작, 상시', oninput: e => {
@@ -644,6 +659,23 @@
           idEditor(c, idOut, '수식에서 부르는 이름', v => renameColumn(l, c, v), takenIds, () => colGuard(l, c)))), c);
     }
 
+    // 줄 이름으로 표 칸 부르기: 이름 열이 "권총"인 줄의 탄 열 → 권총_탄 (최대값은 권총_탄_최대)
+    function rowNamesPanel(l) {
+      const nameCols = l.columns.filter(c => c.id && c.formula === undefined && ['text', 'select', undefined].includes(c.type));
+      const nameCol = nameCols.find(c => c.id === l.nameCol) || nameCols[0];
+      const ex = (((l.defaultRows || [])[0] || {})[nameCol ? nameCol.id : ''] || '권총').toString().replace(/[^\p{L}\p{N}_]/gu, '') || '권총';
+      const other = l.columns.find(c => c.id && c !== nameCol);
+      return h('div', { class: 'row-names' },
+        h('label', { class: 'mini-check' },
+          h('input', { type: 'checkbox', checked: !!l.rowNames, disabled: !nameCols.length, onchange: e => { if (e.target.checked) l.rowNames = true; else { delete l.rowNames; delete l.nameCol; } changed(); drawEditor(); } }),
+          '줄 이름으로 칸 부르기'),
+        l.rowNames && nameCols.length > 1 ? h('label', { class: 'mini-field' }, h('span', {}, '줄 이름 열'),
+          h('select', { onchange: e => { l.nameCol = e.target.value; changed(); drawEditor(); } },
+            nameCols.map(c => h('option', { value: c.id, selected: c === nameCol }, c.label || c.id)))) : null,
+        h('span', { class: 'muted small' }, l.rowNames
+          ? `다른 수식·채팅 팔레트에서 ${ex}_${other ? other.id : '열'}처럼 "줄 이름_열의 수식 이름"으로 그 줄의 칸을 불러요${l.columns.some(c => c.type === 'number') ? ` (숫자 열의 최대값은 ${ex}_${(l.columns.find(c => c.type === 'number') || {}).id}_최대)` : ''}. 줄 이름의 띄어쓰기·기호는 빼고 붙여요. 시트에 그 줄이 없으면 0이에요.`
+          : nameCols.length ? `켜면 "${(nameCol.label || nameCol.id)}" 열의 값을 줄 이름으로 써서, 예를 들어 ${ex}_${other ? other.id : '열'}처럼 칸마다 수식 이름이 생겨요.` : '글자·선택 목록 열이 있어야 쓸 수 있어요.'));
+    }
     function defaultRowsEditor(l) {
       l.defaultRows = l.defaultRows || [];
       const cols = l.columns.filter(c => c.formula === undefined && c.id);
@@ -677,11 +709,21 @@
             h('option', { value: '' }, '—'), opts.map(o => h('option', { value: o, selected: o === cur }, o)),
             cur && !opts.includes(cur) ? h('option', { value: cur, selected: true }, cur) : null);
         }
-        return h('input', { type: c.type === 'number' ? 'number' : 'text', value: row[c.id] ?? '', oninput: e => {
+        const el = h('input', { type: c.type === 'number' ? 'number' : 'text', value: row[c.id] ?? '', oninput: e => {
           const v = e.target.value;
           if (v === '') delete row[c.id]; else row[c.id] = c.type === 'number' ? Number(v) : v;
           sync(); changed();
         } });
+        if (c.type !== 'number' || !c.rowMax) return el;
+        // 이 줄의 최대값 (캐릭터 시트에서 처음 값으로 들어가고, 시트에서 고칠 수 있음)
+        return h('div', { class: 'with-max cell-max' }, el, h('span', { class: 'slash' }, '/'),
+          h('input', { type: 'number', class: 'row-max', value: (row._max && row._max[c.id]) ?? '', placeholder: '최대', title: '이 줄의 최대값', oninput: e => {
+            const v = e.target.value;
+            row._max = row._max || {};
+            if (v === '') delete row._max[c.id]; else row._max[c.id] = Number(v);
+            if (!Object.keys(row._max).length) delete row._max;
+            sync(); changed();
+          } }));
       };
       return h('div', { class: 'default-rows' },
         link ? h('datalist', { id: dlId }, [...link.map.keys()].map(k => h('option', { value: k }))) : null,
@@ -1032,6 +1074,7 @@
       if (isList) {
         body = [
           dataLinkPanel(s),
+          rowNamesPanel(s),
           h('div', { class: 'sub-title' }, '열'),
           A.dropList(h('div', { class: 'col-list' }, s.columns.map((c, j) => columnItem(c, s, j))), s.columns, s),
           h('button', { type: 'button', class: 'add-row', onclick: () => {

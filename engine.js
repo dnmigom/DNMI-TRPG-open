@@ -291,6 +291,7 @@
         if (cache.has(id)) return cache.get(id);
         const f = fields[id];
         if (!f && gridRefs[id]) { const v = gridRefValue(gridRefs[id]); cache.set(id, v); return v; }
+        if (!f) { const t = tableRef(id); if (t) { const v = t(); cache.set(id, v); return v; } }
         if (!f) throw new Error(`'${id}'라는 칸이 없어요. 글자로 쓰려던 거라면 "${id}"처럼 따옴표로 감싸 주세요`);
         const v = f.formula ? guarded(id, () => evaluate(f.formula, ctx))
           : TEXTY.includes(f.type) ? String(values[id] ?? '') // 글자 칸은 글자 그대로 (계산할 땐 숫자로 바뀜)
@@ -324,6 +325,49 @@
       },
     };
 
+    // 숫자 열의 최대값: 줄마다 정한 값(row._max) → 없으면 열에 정한 최대값 수식
+    function rowMaxOf(s, row, i, c, rc) {
+      const own = row && row._max && row._max[c.id];
+      if (own !== undefined && own !== null && own !== '') return toNumber(own);
+      if (c.max !== undefined && String(c.max).trim() !== '') return guarded(`${s.id}#${i}.${c.id}#max`, () => toNumber(evaluate(String(c.max), rc || rowCtx(s, row, i))));
+      return 0;
+    }
+    // 줄 이름으로 표 칸 부르기: "권총_탄" = 무기 표에서 이름 열이 "권총"인 줄의 탄 열 ("권총_탄_최대" = 그 줄의 탄 최대값)
+    const nameKey = v => String(v ?? '').replace(/[^\p{L}\p{N}_]/gu, '');
+    let tableNames = null;
+    function tableRef(id) {
+      if (!tableNames) {
+        tableNames = new Map();
+        for (const s of Object.values(lists)) {
+          if (!s.rowNames) continue;
+          const nameCol = (s.columns || []).find(c => c.id === s.nameCol) || (s.columns || [])[0];
+          if (!nameCol) continue;
+          const pending = []; // 시트에 그 줄이 없을 때를 위해 열 이름만 기억
+          rowsOf(s.id).forEach((row, i) => {
+            const rn = nameKey(row[nameCol.id]);
+            if (!rn) return;
+            for (const c of s.columns || []) {
+              const key = `${rn}_${c.id}`;
+              if (!tableNames.has(key)) tableNames.set(key, () => rowCtx(s, row, i).get(c.id));
+              if (c.type === 'number' && !tableNames.has(key + '_최대')) tableNames.set(key + '_최대', () => rowMaxOf(s, row, i, c));
+            }
+          });
+          for (const c of s.columns || []) pending.push(c);
+          tableNames.set(`#cols:${s.id}`, pending);
+        }
+      }
+      if (tableNames.has(id)) return tableNames.get(id);
+      // 그런 이름의 줄이 이 시트에 없으면 0 (글자 열이면 빈 글자)으로
+      for (const s of Object.values(lists)) {
+        if (!s.rowNames) continue;
+        for (const c of s.columns || []) {
+          if (id.endsWith(`_${c.id}`) && id.length > c.id.length + 1) return () => (TEXTY.includes(c.type || 'text') && c.formula === undefined && c.type !== undefined ? '' : 0);
+          if (c.type === 'number' && id.endsWith(`_${c.id}_최대`)) return () => 0;
+        }
+      }
+      return null;
+    }
+
     // 표의 한 줄 안에서는 같은 줄의 열 id를 먼저 찾고, 없으면 시트 전체 칸을 찾음
     function rowCtx(s, row, i) {
       const cols = {};
@@ -331,6 +375,7 @@
       const rc = {
         get(id) {
           const c = cols[id];
+          if (!c && id.endsWith('_최대') && cols[id.slice(0, -3)] && cols[id.slice(0, -3)].type === 'number') return rowMaxOf(s, row, i, cols[id.slice(0, -3)], rc);
           if (!c) return ctx.get(id);
           if (c.formula) return guarded(`${s.id}#${i}.${id}`, () => evaluate(c.formula, rc));
           return TEXTY.includes(c.type || 'text') && c.type !== undefined ? String(row[id] ?? '') : toNumber(row[id]);
@@ -348,6 +393,11 @@
       evaluate: src => evaluate(String(src), ctx),
       cell: (listId, i, colId) => rowCtx(lists[listId], rowsOf(listId)[i] || {}, i).get(colId),
       rowEvaluate: (listId, i, src) => evaluate(String(src), rowCtx(lists[listId], rowsOf(listId)[i] || {}, i)),
+      rowMax: (listId, i, colId) => {
+        const s = lists[listId], row = rowsOf(listId)[i] || {};
+        const c = ((s && s.columns) || []).find(x => x.id === colId);
+        return c ? rowMaxOf(s, row, i, c) : 0;
+      },
     };
   }
 

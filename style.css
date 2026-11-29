@@ -897,3 +897,4 @@ button.on-pill { border-color: var(--accent); color: var(--accent); font-weight:
 }
 table.list td .cell-max { flex-wrap: nowrap; min-width: 110px; } table.list td .cell-max input { min-width: 3em; }
 table.list td .cell-max input { flex: 0 1 5em; width: 5em; } table.list td .cell-max output.computed { flex: 0 0 auto; }
+.row-names { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; } table.list td input.row-max, .default-rows input.row-max { width: 4.5em; flex: 0 1 4.5em; }
