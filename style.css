@@ -866,8 +866,7 @@ main .sheet.canvas > .toggle-card { align-self: start; }
 
 /* 특기표 수식 이름 */
 .grid-names td { vertical-align: top; }
-.grid-names td input.grid-id, .grid-labels input.grid-id { display: block; margin-top: 3px; font-size: 0.75rem; padding: 3px 6px; color: var(--accent);
-  border-style: dashed; background: transparent; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.grid-names td input.grid-id, .grid-labels input.grid-id { display: block; margin-top: 3px; font-size: 0.75rem; padding: 3px 6px; }
 .grid-labels .grid-col-pair input.grid-id { display: inline-block; margin-top: 0; }
 .small-btn.on { border-color: var(--accent); color: var(--accent); }
 

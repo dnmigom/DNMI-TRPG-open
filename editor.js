@@ -858,6 +858,20 @@
         if (old && v) { eachFormula(src => replaceIdent(src, old, v)); syncFormulaInputs(); }
         changed();
       }
+      // 이름을 고치면 수식 이름도 따라감 (기존 칸처럼). 수식 이름을 직접 다르게 정해 둔 것은 그대로 둠
+      const autoBase = name => { let b = String(name || '').replace(/[^\p{L}\p{N}_]/gu, ''); if (/^\p{N}/u.test(b)) b = '_' + b; return b; };
+      const follows = (oldName, id) => !id || (() => { const b = autoBase(oldName); return !!b && (id === b || new RegExp(`^${esc(b)}\\d+$`, 'u').test(id)); })();
+      function followName(oldName, newName, get, put, idEl) {
+        const old = get() || '';
+        if (!follows(oldName, old)) return; // 직접 정한 수식 이름
+        if (!autoBase(newName)) return; // 이름을 지우는 중에는 수식 이름을 그대로 둠
+        const taken = allNames(); taken.delete(old);
+        const next = idFrom(newName, taken);
+        if (next === old) return;
+        put(next || null);
+        if (old && next) { eachFormula(src => replaceIdent(src, old, next)); syncFormulaInputs(); }
+        if (idEl) idEl.value = next;
+      }
       const cellIdAt = (r, c) => ((g.cellIds[r] || [])[c]) || '';
       const putCellId = (r, c, v) => { while (g.cellIds.length <= r) g.cellIds.push([]); const row = g.cellIds[r]; while (row.length <= c) row.push(null); row[c] = v; };
       let showIds = gridIdsOpen.has(g);
@@ -867,12 +881,18 @@
           const num = h('input', { value: v, style: 'width:' + (kind === 'col' ? '40px' : '56px'), title: kind === 'col' ? '열 번호' : '줄 이름',
             oninput: e => { arr[k] = e.target.value; changed(); syncHeads(); } });
           if (kind !== 'col') return num;
+          const colIdEl = h('input', { class: 'id-input grid-id', value: g.colIds[k] || '', placeholder: '수식 이름', style: 'width:84px', spellcheck: false,
+              title: '수식에서 부르는 열 이름 (선택) — 수식에서 쓰면 이 열에서 습득한 특기 수',
+              onchange: e => setGridName(() => g.colIds[k], v => { g.colIds[k] = v; }, e.target.value, e.target) });
           return h('span', { class: 'grid-col-pair' }, num,
             h('input', { value: g.columnNames[k] || '', placeholder: '이름', style: 'width:84px', title: '열 이름 (선택)',
-              oninput: e => { g.columnNames[k] = e.target.value; changed(); syncHeads(); } }),
-            h('input', { class: 'grid-id', value: g.colIds[k] || '', placeholder: '수식 이름', style: 'width:84px', spellcheck: false,
-              title: '수식에서 부르는 열 이름 (선택) — 수식에서 쓰면 이 열에서 습득한 특기 수',
-              onchange: e => setGridName(() => g.colIds[k], v => { g.colIds[k] = v; }, e.target.value, e.target) }));
+              oninput: e => {
+                const before = g.columnNames[k] || '';
+                g.columnNames[k] = e.target.value;
+                followName(before, e.target.value, () => g.colIds[k], v => { g.colIds[k] = v; }, colIdEl);
+                changed(); syncHeads();
+              } }),
+            colIdEl);
         }),
         h('button', { type: 'button', class: 'small-btn', onclick: () => {
           arr.push(kind === 'col' ? String(arr.length + 1) : String(arr.length + 2));
@@ -901,11 +921,19 @@
         h('tbody', {}, g.rows.map((_, r) => {
           const th = h('th', { class: 'row-h' }, g.rows[r]);
           headCells.push(() => { th.textContent = g.rows[r]; });
-          return h('tr', {}, th, g.columns.map((__, c) => h('td', {},
-            h('input', { value: ((g.cells[r] || [])[c]) || '', placeholder: '특기 이름', oninput: e => { setCell(r, c, e.target.value); changed(); } }),
-            showIds ? h('input', { class: 'grid-id', value: cellIdAt(r, c), placeholder: '수식 이름', spellcheck: false,
-              title: '수식에서 부르는 이름 (선택) — 수식에서 쓰면 이 특기의 달성치',
-              onchange: e => setGridName(() => cellIdAt(r, c), v => putCellId(r, c, v), e.target.value, e.target) }) : null)));
+          return h('tr', {}, th, g.columns.map((__, c) => {
+            const idEl = showIds ? h('input', { class: 'id-input grid-id', value: cellIdAt(r, c), placeholder: '수식 이름', spellcheck: false,
+              title: '수식에서 부르는 이름 — 특기 이름을 따라 바뀌어요. 직접 고치면 그 이름으로 고정돼요. 수식에서 쓰면 이 특기의 달성치',
+              onchange: e => setGridName(() => cellIdAt(r, c), v => putCellId(r, c, v), e.target.value, e.target) }) : null;
+            return h('td', {},
+              h('input', { value: ((g.cells[r] || [])[c]) || '', placeholder: '특기 이름', oninput: e => {
+                const before = ((g.cells[r] || [])[c]) || '';
+                setCell(r, c, e.target.value);
+                followName(before, e.target.value, () => cellIdAt(r, c), v => putCellId(r, c, v), idEl);
+                changed();
+              } }),
+              idEl);
+          }));
         })));
       const paste = h('textarea', { rows: 4, placeholder: '엑셀·구글 시트에서 특기 이름 표를 복사해서 붙여넣어요. (한 줄 = 한 줄, 칸은 탭으로 구분)' });
       const pasteBox = h('div', { class: 'paste-box', hidden: true }, paste, h('div', { class: 'row tight' },
@@ -944,7 +972,7 @@
               A.toast(n ? `수식 이름 ${n}개를 붙였어요. 겹치는 이름은 뒤에 숫자가 붙어요.` : '새로 붙일 칸이 없어요. (이미 이름이 있거나 특기 이름이 비어 있어요)');
             } }, '빈 수식 이름 자동으로 채우기') : null,
           h('button', { type: 'button', class: 'small-btn', onclick: () => { pasteBox.hidden = !pasteBox.hidden; } }, '표 붙여넣기')),
-        showIds ? h('p', { class: 'muted small', style: 'margin:0' }, '수식에서 칸의 수식 이름을 쓰면 그 특기의 달성치, 열의 수식 이름을 쓰면 그 열에서 습득한 특기 수가 나와요. 채팅 팔레트에서는 {수식 이름}으로 불러와요.') : null,
+        showIds ? h('p', { class: 'muted small', style: 'margin:0' }, '수식 이름은 특기 이름·열 이름을 적으면 자동으로 따라 바뀌어요. 직접 다르게 고치면 그 이름으로 고정돼요. 수식에서 칸의 수식 이름을 쓰면 그 특기의 달성치, 열의 수식 이름을 쓰면 그 열에서 습득한 특기 수가 나와요. 채팅 팔레트에서는 {수식 이름}으로 불러와요.') : null,
         pasteBox,
         h('div', { class: 'grid-wrap' }, nameTable),
         h('details', { class: 'more' }, h('summary', {}, '더보기'),
