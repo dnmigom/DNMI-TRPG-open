@@ -258,9 +258,26 @@
         for (const p of f.parts || []) fields[p.id] = p; // 한 칸에 붙은 추가 숫자도 각자 이름으로 부를 수 있음
       }
     }
+    // 특기표의 열·칸에 붙인 수식 이름: 칸 이름 → 그 특기의 달성치, 열 이름 → 그 열에서 습득한 특기 수
+    const gridRefs = {};
+    for (const g of Object.values(grids)) {
+      (g.colIds || []).forEach((id, c) => { if (id && !fields[id]) gridRefs[id] = { g, c, kind: 'col' }; });
+      (g.cellIds || []).forEach((row, r) => (row || []).forEach((id, c) => { if (id && !fields[id]) gridRefs[id] = { g, r, c, kind: 'cell' }; }));
+    }
     const values = sheet.values || {};
     const rowsOf = id => (sheet.lists && sheet.lists[id]) || [];
     const cache = new Map();
+    function gridTable(g) {
+      const key = `${g.id}#table`;
+      if (!cache.has(key)) cache.set(key, computeGrid(g, gridState(g, sheet)));
+      return cache.get(key);
+    }
+    function gridRefValue(ref) {
+      if (ref.kind === 'cell') return ((gridTable(ref.g)[ref.r] || [])[ref.c]) ?? 0;
+      const st = gridState(ref.g, sheet);
+      if (st.disabled.map(Number).includes(ref.c)) return 0;
+      return st.acquired.filter(k => Number(String(k).split('-')[1]) === ref.c).length;
+    }
     const visiting = new Set();
 
     function guarded(key, fn) {
@@ -273,6 +290,7 @@
       get(id) {
         if (cache.has(id)) return cache.get(id);
         const f = fields[id];
+        if (!f && gridRefs[id]) { const v = gridRefValue(gridRefs[id]); cache.set(id, v); return v; }
         if (!f) throw new Error(`'${id}'라는 칸이 없어요. 글자로 쓰려던 거라면 "${id}"처럼 따옴표로 감싸 주세요`);
         const v = f.formula ? guarded(id, () => evaluate(f.formula, ctx))
           : TEXTY.includes(f.type) ? String(values[id] ?? '') // 글자 칸은 글자 그대로 (계산할 땐 숫자로 바뀜)
@@ -301,10 +319,8 @@
         if (!g) throw new Error(`'${gridId}'라는 특기표가 없어요`);
         const pos = gridFind(g, name);
         if (!pos) throw new Error(`특기표에 '${name}'이(가) 없어요`);
-        const key = `${gridId}#table`;
-        if (!cache.has(key)) cache.set(key, computeGrid(g, gridState(g, sheet)));
         const st = gridState(g, sheet);
-        return { value: cache.get(key)[pos[0]][pos[1]], learned: st.acquired.includes(pos.join('-')) && !st.disabled.map(Number).includes(pos[1]) };
+        return { value: gridTable(g)[pos[0]][pos[1]], learned: st.acquired.includes(pos.join('-')) && !st.disabled.map(Number).includes(pos[1]) };
       },
     };
 

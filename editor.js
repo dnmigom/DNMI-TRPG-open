@@ -31,11 +31,13 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const validId = id => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(id || '');
+  let extraTaken = () => new Set(); // 편집 중인 템플릿의 특기표 수식 이름 (칸 이름과 겹치지 않게)
   function idFrom(label, taken) {
     let base = String(label || '').replace(/[^\p{L}\p{N}_]/gu, '') || '칸';
     if (/^\p{N}/u.test(base)) base = '_' + base;
     let id = base, n = 2;
-    while (taken.has(id)) id = base + n++;
+    const extra = extraTaken();
+    while (taken.has(id) || extra.has(id)) id = base + n++;
     return id;
   }
   const fileKey = rule => String(rule || '').trim().replace(/[\\/:*?"<>|#%&\s]+/g, '-').replace(/^-+|-+$/g, '') || 'rule';
@@ -134,6 +136,7 @@
 
     // 새로 만든 칸은 "이름"을 고치면 수식 이름도 따라 바뀜. 이미 시트가 있을 수 있는 칸은 고정.
     const fresh = new WeakSet(), manual = new WeakSet();
+    const gridIdsOpen = new WeakSet(); // 특기표 편집에서 "수식 이름" 칸을 펼쳐 둔 것
     if (isNew) for (const s of draft.sections) { fresh.add(s); for (const x of s.fields || s.columns || []) fresh.add(x); }
 
     const preview = { values: {}, lists: {} };
@@ -164,6 +167,10 @@
     const labelOf = x => (parentOf.has(x) ? `${parentOf.get(x).label || parentOf.get(x).id} ${x.label || ''}`.trim() : (x.label || x.id));
     const allLists = () => draft.sections.filter(s => s.type === 'list');
     const allGrids = () => draft.sections.filter(s => s.type === 'grid');
+    // 특기표의 열·칸 수식 이름들
+    const gridNameSet = () => new Set(allGrids().flatMap(g => [...(g.colIds || []), ...(g.cellIds || []).flat()]).filter(Boolean));
+    extraTaken = gridNameSet;
+    const allNames = () => new Set([...allFields().map(x => x.id), ...allLists().map(x => x.id), ...allGrids().map(x => x.id), ...gridNameSet()]);
     function eachFormula(fn) {
       for (const f of allFields()) {
         if (f.formula !== undefined) f.formula = fn(f.formula, null);
@@ -407,6 +414,10 @@
           .map(c => chip(c.label || c.id, `수식 이름: ${c.id}`, () => insert(c.id), 'ref'))) : null,
         group('칸', fields.map(f => chip(labelOf(f), `수식 이름: ${f.id}`, () => insert(f.id), 'ref'))),
         group('표', listChips),
+        group('특기표 이름', allGrids().flatMap(g => [
+          ...(g.colIds || []).map((id, c) => (id ? chip(`${g.title || g.id} ${[g.columns[c], (g.columnNames || [])[c]].filter(Boolean).join(' ')}열`, `수식 이름: ${id} — 이 열에서 습득한 특기 수`, () => insert(id), 'ref') : null)),
+          ...(g.cellIds || []).flatMap((row, r) => (row || []).map((id, c) => (id ? chip(((g.cells[r] || [])[c]) || id, `수식 이름: ${id} — 이 특기의 달성치`, () => insert(id), 'ref') : null))),
+        ].filter(Boolean))),
         group('특기표', allGrids().flatMap(g => [
           chip(`${g.title || g.id}: 달성치`, `달성치("${g.id}", "특기 이름") — 그 특기의 달성치`, () => insert(`달성치("${g.id}", "")`, 2), 'list'),
           chip(`${g.title || g.id}: 습득`, `습득("${g.id}", "특기 이름") — 습득했으면 1, 아니면 0`, () => insert(`습득("${g.id}", "")`, 2), 'list'),
@@ -497,12 +508,18 @@
             }
             applyKind(f, v); changed(); drawEditor();
           }),
-          iconBtn(f.folded ? '🙈' : '👁', f.folded ? '접어 둔 칸이에요 (시트에서 평소엔 숨김). 눌러서 다시 보이게' : '시트에서 접어 두기 (평소엔 숨김)', () => {
+          iconBtn(f.folded ? '🙈' : '👁', f.folded ? '숨긴 칸이에요 (읽기 모드·공유 화면에서는 안 보임). 눌러서 다시 보이게' : '시트에서 숨기기', () => {
             if (f.folded) { delete f.folded; delete f.pos; } else f.folded = true; changed(); drawEditor();
           }, 'fold-btn' + (f.folded ? ' on' : '')),
+          iconBtn(f.toggle ? '▸' : '▾', f.toggle
+            ? '접어 둔 칸이에요 — 시트에서 이름만 보이고 눌러서 펼쳐요. 눌러서 늘 펼쳐 두기'
+            : '접어 두기 (시트에서 이름만 보이고, 읽기 모드에서도 눌러서 펼쳐 볼 수 있어요)', () => {
+            if (f.toggle) delete f.toggle; else f.toggle = true; changed(); drawEditor();
+          }, 'toggle-btn' + (f.toggle ? ' on' : '')),
           iconBtn('⧉', '이 칸 복제', () => duplicateField(s, s.fields.indexOf(f))),
           iconBtn('×', '칸 삭제', () => { if (!fieldGuard(f)) return; s.fields.splice(s.fields.indexOf(f), 1); changed(); drawEditor(); }, 'danger')),
-        f.folded ? h('span', { class: 'fold-tag' }, '🙈 접힌 칸 — 시트에서는 "숨긴 칸 보기"를 눌러야 보이고, 읽기 모드·공유 화면에서는 안 보여요. 수식에서는 그대로 쓸 수 있어요.') : null,
+        !f.folded && f.toggle ? h('span', { class: 'fold-tag' }, '▸ 접어 둔 칸 — 시트에서는 이름만 보이고, 읽기 모드·공유 화면에서도 눌러서 펼쳐 볼 수 있어요.') : null,
+        f.folded ? h('span', { class: 'fold-tag' }, '🙈 숨긴 칸 — 시트에서는 "숨긴 칸 보기"를 눌러야 보이고, 읽기 모드·공유 화면에서는 안 보여요. 수식에서는 그대로 쓸 수 있어요.') : null,
         extra,
         h('details', { class: 'more' }, h('summary', {}, '더보기'),
           h('div', { class: 'row tight' },
@@ -799,7 +816,7 @@
         } });
       if (focusTarget === g) requestAnimationFrame(() => { titleInput.focus(); titleInput.select(); focusTarget = null; });
       const head = h('div', { class: 'section-head' }, h('span', { class: 'section-kind' }, '특기표'), titleInput,
-        iconBtn(g.folded ? '🙈' : '👁', g.folded ? '숨긴 묶음이에요. 눌러서 다시 보이게' : '이 특기표를 시트에서 숨기기', () => {
+        iconBtn(g.folded ? '🙈' : '👁', g.folded ? '숨긴 카드예요. 눌러서 다시 보이게' : '이 특기표 카드를 시트에서 숨기기', () => {
           if (g.folded) delete g.folded; else g.folded = true; changed(); drawEditor();
         }, 'fold-btn' + (g.folded ? ' on' : '')),
         toggleBtn(g),
@@ -822,6 +839,28 @@
         row[c] = v;
       };
       g.columnNames = g.columnNames || [];
+      g.colIds = g.colIds || [];
+      g.cellIds = g.cellIds || [];
+      // 열·칸 수식 이름 바꾸기: 규칙 확인 → 이 이름을 쓰던 수식도 같이 바꿈
+      function setGridName(get, put, v, el) {
+        const old = get() || '';
+        v = String(v || '').trim();
+        if (v === old) return;
+        if (v && !validId(v)) { A.toast('수식 이름은 띄어쓰기·기호 없이 글자, 숫자, _만 쓸 수 있어요. (숫자로 시작할 수 없어요)', true); el.value = old; return; }
+        const others = allNames(); others.delete(old);
+        if (v && others.has(v)) { A.toast(`'${v}'는 이미 다른 칸·표·특기에서 쓰는 이름이에요.`, true); el.value = old; return; }
+        if (!v && old) {
+          let used = false;
+          eachFormula(src => { if (replaceIdent(src, old, '__x__') !== src) used = true; return src; });
+          if (used && !confirm(`'${old}'를 쓰는 수식이 있어요. 이름을 지우면 그 수식은 계산되지 않아요. 지울까요?`)) { el.value = old; return; }
+        }
+        put(v || null);
+        if (old && v) { eachFormula(src => replaceIdent(src, old, v)); syncFormulaInputs(); }
+        changed();
+      }
+      const cellIdAt = (r, c) => ((g.cellIds[r] || [])[c]) || '';
+      const putCellId = (r, c, v) => { while (g.cellIds.length <= r) g.cellIds.push([]); const row = g.cellIds[r]; while (row.length <= c) row.push(null); row[c] = v; };
+      let showIds = gridIdsOpen.has(g);
       const labelsEditor = (arr, kind) => h('div', { class: 'grid-labels' },
         h('span', { class: 'filter-label' }, kind === 'col' ? '열 (번호·이름)' : '줄 이름'),
         arr.map((v, k) => {
@@ -830,7 +869,10 @@
           if (kind !== 'col') return num;
           return h('span', { class: 'grid-col-pair' }, num,
             h('input', { value: g.columnNames[k] || '', placeholder: '이름', style: 'width:84px', title: '열 이름 (선택)',
-              oninput: e => { g.columnNames[k] = e.target.value; changed(); syncHeads(); } }));
+              oninput: e => { g.columnNames[k] = e.target.value; changed(); syncHeads(); } }),
+            h('input', { class: 'grid-id', value: g.colIds[k] || '', placeholder: '수식 이름', style: 'width:84px', spellcheck: false,
+              title: '수식에서 부르는 열 이름 (선택) — 수식에서 쓰면 이 열에서 습득한 특기 수',
+              onchange: e => setGridName(() => g.colIds[k], v => { g.colIds[k] = v; }, e.target.value, e.target) }));
         }),
         h('button', { type: 'button', class: 'small-btn', onclick: () => {
           arr.push(kind === 'col' ? String(arr.length + 1) : String(arr.length + 2));
@@ -842,7 +884,8 @@
           const test = k => { const [r, c] = String(k).split('-').map(Number); return kind === 'col' ? c === last : r === last; };
           if (!gridGuard(g, test, `"${g.title || g.id}"의 마지막 ${kind === 'col' ? '열' : '줄'}`)) return;
           arr.pop();
-          if (kind === 'col') { g.cells.forEach(row => row.splice(last)); g.columnNames.splice(last); } else g.cells.splice(last);
+          if (kind === 'col') { g.cells.forEach(row => row.splice(last)); g.columnNames.splice(last); g.colIds.splice(last); g.cellIds.forEach(row => row.splice(last)); }
+          else { g.cells.splice(last); g.cellIds.splice(last); }
           changed(); drawEditor();
         } }, '−') : null);
       // 특기 이름 칸들
@@ -859,7 +902,10 @@
           const th = h('th', { class: 'row-h' }, g.rows[r]);
           headCells.push(() => { th.textContent = g.rows[r]; });
           return h('tr', {}, th, g.columns.map((__, c) => h('td', {},
-            h('input', { value: ((g.cells[r] || [])[c]) || '', placeholder: '특기 이름', oninput: e => { setCell(r, c, e.target.value); changed(); } }))));
+            h('input', { value: ((g.cells[r] || [])[c]) || '', placeholder: '특기 이름', oninput: e => { setCell(r, c, e.target.value); changed(); } }),
+            showIds ? h('input', { class: 'grid-id', value: cellIdAt(r, c), placeholder: '수식 이름', spellcheck: false,
+              title: '수식에서 부르는 이름 (선택) — 수식에서 쓰면 이 특기의 달성치',
+              onchange: e => setGridName(() => cellIdAt(r, c), v => putCellId(r, c, v), e.target.value, e.target) }) : null)));
         })));
       const paste = h('textarea', { rows: 4, placeholder: '엑셀·구글 시트에서 특기 이름 표를 복사해서 붙여넣어요. (한 줄 = 한 줄, 칸은 탭으로 구분)' });
       const pasteBox = h('div', { class: 'paste-box', hidden: true }, paste, h('div', { class: 'row tight' },
@@ -879,7 +925,26 @@
         labelsEditor(g.columns, 'col'),
         labelsEditor(g.rows, 'row'),
         h('div', { class: 'row tight' }, h('div', { class: 'sub-title grow' }, '특기 이름'),
+          h('button', { type: 'button', class: 'small-btn' + (showIds ? ' on' : ''), title: '칸마다 수식에서 부르는 이름을 붙여요',
+            onclick: () => { if (showIds) gridIdsOpen.delete(g); else gridIdsOpen.add(g); drawEditor(); } }, showIds ? '수식 이름 숨기기' : '수식 이름 붙이기'),
+          showIds ? h('button', { type: 'button', class: 'small-btn', title: '수식 이름이 빈 칸·열은 특기 이름·열 이름으로 채워요',
+            onclick: () => {
+              const taken = allNames();
+              let n = 0;
+              g.columns.forEach((_, c) => {
+                if (g.colIds[c] || !(g.columnNames[c] || '').trim()) return;
+                const id = idFrom(g.columnNames[c], taken); taken.add(id); g.colIds[c] = id; n++;
+              });
+              g.rows.forEach((_, r) => g.columns.forEach((__, c) => {
+                const name = ((g.cells[r] || [])[c] || '').trim();
+                if (!name || cellIdAt(r, c)) return;
+                const id = idFrom(name, taken); taken.add(id); putCellId(r, c, id); n++;
+              }));
+              changed(); drawEditor();
+              A.toast(n ? `수식 이름 ${n}개를 붙였어요. 겹치는 이름은 뒤에 숫자가 붙어요.` : '새로 붙일 칸이 없어요. (이미 이름이 있거나 특기 이름이 비어 있어요)');
+            } }, '빈 수식 이름 자동으로 채우기') : null,
           h('button', { type: 'button', class: 'small-btn', onclick: () => { pasteBox.hidden = !pasteBox.hidden; } }, '표 붙여넣기')),
+        showIds ? h('p', { class: 'muted small', style: 'margin:0' }, '수식에서 칸의 수식 이름을 쓰면 그 특기의 달성치, 열의 수식 이름을 쓰면 그 열에서 습득한 특기 수가 나와요. 채팅 팔레트에서는 {수식 이름}으로 불러와요.') : null,
         pasteBox,
         h('div', { class: 'grid-wrap' }, nameTable),
         h('details', { class: 'more' }, h('summary', {}, '더보기'),
@@ -892,7 +957,7 @@
       if (s.type === 'grid') return gridCard(s, i);
       const isList = s.type === 'list';
       const takenLists = () => new Set(allLists().filter(x => x !== s).map(x => x.id));
-      const titleInput = h('input', { class: 'section-title', value: s.title || '', placeholder: isList ? '표 이름 (예: 기능)' : '묶음 이름 (예: 능력치)',
+      const titleInput = h('input', { class: 'section-title', value: s.title || '', placeholder: isList ? '표 이름 (예: 기능)' : '카드 이름 (예: 능력치)',
         oninput: e => {
           s.title = e.target.value;
           if (isList && fresh.has(s) && !manual.has(s)) { renameList(s, idFrom(e.target.value, takenLists())); if (listIdOut.el) listIdOut.el.value = s.id; }
@@ -902,13 +967,13 @@
       const listIdOut = { el: null };
 
       const head = h('div', { class: 'section-head' },
-        h('span', { class: 'section-kind' }, isList ? '표' : '칸 묶음'),
+        h('span', { class: 'section-kind' }, isList ? '표' : '카드'),
         titleInput,
-        iconBtn(s.folded ? '🙈' : '👁', s.folded ? '숨긴 묶음이에요. 눌러서 다시 보이게' : '이 묶음 전체를 시트에서 숨기기', () => {
+        iconBtn(s.folded ? '🙈' : '👁', s.folded ? '숨긴 카드예요. 눌러서 다시 보이게' : '이 카드 전체를 시트에서 숨기기', () => {
           if (s.folded) delete s.folded; else s.folded = true; changed(); drawEditor();
         }, 'fold-btn' + (s.folded ? ' on' : '')),
         toggleBtn(s),
-        isList ? null : iconBtn('⇲', '다른 칸 묶음과 합치기', () => {
+        isList ? null : iconBtn('⇲', '다른 카드와 합치기', () => {
           if (mergeOpen.has(s)) mergeOpen.delete(s); else mergeOpen.add(s);
           drawEditor();
         }, 'merge-btn' + (mergeOpen.has(s) ? ' on' : '')),
@@ -956,7 +1021,7 @@
       }
       return (h('section', { class: 'card tpl-section' + (isList ? ' is-list' : '') + (s.folded ? ' is-folded' : '') }, head,
         !isList && mergeOpen.has(s) ? mergePanel(s) : null,
-        s.folded ? h('span', { class: 'fold-tag' }, '🙈 숨긴 묶음 — 시트에서는 접힌 채로 보이고(눌러서 펼치기), 읽기 모드·공유 화면에서는 안 보여요.') : null,
+        s.folded ? h('span', { class: 'fold-tag' }, '🙈 숨긴 카드 — 시트에서는 접힌 채로 보이고(눌러서 펼치기), 읽기 모드·공유 화면에서는 안 보여요.') : null,
         !s.folded && s.toggle ? h('span', { class: 'fold-tag' }, '▸ 접어 둔 카드 — 시트에서는 제목만 보이고, 읽기 모드·공유 화면에서도 눌러서 펼쳐 볼 수 있어요.') : null,
         opts, body));
     }
@@ -966,14 +1031,14 @@
     function mergePanel(s) {
       const targets = draft.sections.filter(x => x !== s && x.type !== 'list' && x.type !== 'grid');
       if (!targets.length) {
-        return h('div', { class: 'merge-panel' }, h('span', { class: 'muted small' }, '합칠 다른 칸 묶음이 없어요.'),
+        return h('div', { class: 'merge-panel' }, h('span', { class: 'muted small' }, '합칠 다른 카드가 없어요.'),
           h('button', { type: 'button', class: 'small-btn', onclick: () => { mergeOpen.delete(s); drawEditor(); } }, '닫기'));
       }
       const target = h('select', {}, targets.map(x => h('option', { value: String(draft.sections.indexOf(x)) }, x.title || '(이름 없음)')));
       const where = h('select', {}, h('option', { value: 'end' }, '맨 뒤에'), h('option', { value: 'start' }, '맨 앞에'));
       return h('div', { class: 'merge-panel' },
-        h('span', {}, `이 묶음의 칸 ${s.fields.length}개를`), target, h('span', {}, '묶음의'), where,
-        h('span', {}, '넣고, 이 묶음은 없애요.'),
+        h('span', {}, `이 카드의 칸 ${s.fields.length}개를`), target, h('span', {}, '카드의'), where,
+        h('span', {}, '넣고, 이 카드는 없애요.'),
         h('div', { class: 'row tight' },
           h('button', { type: 'button', class: 'primary small-btn', onclick: () => {
             const to = draft.sections[Number(target.value)];
@@ -1014,6 +1079,7 @@
           chip('캐릭터 이름', '{#이름}', () => ins('{#이름}'), 'fn'),
           l ? l.columns.filter(c => c.id).map(c => chip(`${c.label || c.id} (같은 줄)`, `{${c.id}}`, () => ins(`{${c.id}}`), 'ref')) : [],
           allFields().filter(f => f.id).map(f => chip(labelOf(f), `{${f.id}}`, () => ins(`{${f.id}}`), l ? '' : 'ref')),
+          allGrids().flatMap(g => (g.cellIds || []).flatMap((row, r) => (row || []).map((id, c) => (id ? chip(((g.cells[r] || [])[c]) || id, `{${id}} — 달성치`, () => ins(`{${id}}`), '') : null)))).filter(Boolean),
           h('span', { class: 'fx-tip' }, '{ } 안에는 수식도 쓸 수 있어요. 예: {근력 * 5}'),
         ].flat());
         chips.hidden = false;
@@ -1130,7 +1196,7 @@
       } else if (kind === 'grid') {
         const rows = ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'], columns = ['1', '2', '3', '4', '5', '6'];
         x = { title: '특기', type: 'grid', id: idFrom('특기', new Set(allGrids().map(y => y.id))), columns, rows, cells: rows.map(() => columns.map(() => '')) };
-      } else x = { title: '새 묶음', cols: 3, fields: [] };
+      } else x = { title: '새 카드', cols: 3, fields: [] };
       const others = draft.sections.map(y => CV.posOf(y, CV.COLS));
       x.pos = CV.freeSpot(others, CV.COLS, kind === 'grid' || kind === 'list' ? CV.COLS : 6, 2);
       fresh.add(x); draft.sections.push(x); focusTarget = x;
@@ -1158,7 +1224,7 @@
       const t = templates[k];
       return t && !t.error ? CV.toCanvas(clone(t)) : null;
     }
-    const kindName = x => (x.type === 'list' ? '표' : x.type === 'grid' ? '특기표' : '칸 묶음');
+    const kindName = x => (x.type === 'list' ? '표' : x.type === 'grid' ? '특기표' : '카드');
     function importPanel() {
       const keys = Object.keys(templates).filter(k => k !== key && !templates[k].error);
       if (!importState.src || (importState.src !== '__self' && !keys.includes(importState.src))) importState.src = keys[0] || '__self';
@@ -1178,7 +1244,7 @@
           } }),
           h('span', { class: 'section-kind' }, kindName(x)),
           h('strong', {}, x.title || '(이름 없음)'),
-          h('span', { class: 'muted small' }, `${n}${unit}${x.folded ? ' · 숨긴 묶음' : ''}`));
+          h('span', { class: 'muted small' }, `${n}${unit}${x.folded ? ' · 숨긴 카드' : ''}`));
       });
       const go = h('button', { type: 'button', class: 'primary', disabled: !importState.chosen.size,
         onclick: () => importCards(src, [...importState.chosen].sort((a, b) => a - b)) }, `선택한 카드 ${importState.chosen.size}개 가져오기`);
@@ -1197,7 +1263,7 @@
       const secs = idxs.map(i => clone(src.sections[i]));
       if (src === draft) for (const x of secs) x.title = (x.title || '') + ' 사본';
       // 이 템플릿에서 이미 쓰는 이름(칸·붙은 숫자·표·특기표)과 겹치면 새 이름으로
-      const taken = new Set([...allFields().map(x => x.id), ...allLists().map(x => x.id), ...allGrids().map(x => x.id)]);
+      const taken = allNames();
       const fmap = new Map(), tmap = new Map();
       const fresh1 = (id, map) => {
         if (!taken.has(id)) { taken.add(id); return id; }
@@ -1205,6 +1271,10 @@
       };
       for (const x of secs) {
         if (x.type === 'list' || x.type === 'grid') x.id = fresh1(x.id, tmap);
+        if (x.type === 'grid') {
+          x.colIds = (x.colIds || []).map(id => (id ? fresh1(id, fmap) : id));
+          x.cellIds = (x.cellIds || []).map(row => (row || []).map(id => (id ? fresh1(id, fmap) : id)));
+        }
         else for (const f of x.fields || []) { f.id = fresh1(f.id, fmap); for (const p of f.parts || []) p.id = fresh1(p.id, fmap); }
       }
       // 가져온 수식 안의 이름도 새 이름으로 (두 단계로 바꿔서 a→b, b→c가 엉키지 않게)
@@ -1289,13 +1359,13 @@
         updateFileLabel(); updateCcPreview();
       } else if (sel.kind === 'sec') {
         const x = sel.s;
-        drawerTitle.textContent = x.type === 'list' ? '표 설정' : x.type === 'grid' ? '특기표 설정' : '칸 묶음 설정';
+        drawerTitle.textContent = x.type === 'list' ? '표 설정' : x.type === 'grid' ? '특기표 설정' : '카드 설정';
         editorCol.replaceChildren(sectionCard(x, draft.sections.indexOf(x)));
       } else {
         const { s: x, f } = sel;
         drawerTitle.textContent = '칸 설정';
         editorCol.replaceChildren(
-          h('button', { type: 'button', class: 'small-btn back-sec', onclick: () => select({ kind: 'sec', s: x }) }, `← "${x.title || '이름 없는 묶음'}" 묶음 전체 보기`),
+          h('button', { type: 'button', class: 'small-btn back-sec', onclick: () => select({ kind: 'sec', s: x }) }, `← "${x.title || '이름 없는 카드'}" 카드 전체 보기`),
           h('div', { class: 'card tpl-section solo-field' }, fieldItem(f, x, x.fields.indexOf(f))));
       }
     }
@@ -1623,14 +1693,25 @@
           onclick: () => { mode = 'values'; drawMode(); refreshPreview(true); } }, '값 넣어 보기'));
     }
     drawMode();
+    // + 버튼 하나로: 카드 / 표 / 특기표 중에서 골라 추가
+    const addMenu = h('details', { class: 'add-menu' },
+      h('summary', { class: 'button-like primary-soft' }, '+ 추가'),
+      h('div', { class: 'add-menu-list' },
+        [['fields', '카드', '칸을 자유롭게 놓는 카드 (능력치, 기본 정보 …)'],
+         ['list', '표', '기능·소지품처럼 줄이 늘어나는 표'],
+         ['grid', '특기표', '열 × 줄 격자 모양 특기표']].map(([k, label, desc]) => h('button', { type: 'button', onclick: e => {
+          e.target.closest('details').open = false; addSection(k);
+        } }, h('strong', {}, label), h('span', { class: 'muted small' }, desc)))));
+    document.addEventListener('pointerdown', function closeAdd(e) {
+      if (!addMenu.isConnected) return document.removeEventListener('pointerdown', closeAdd);
+      if (addMenu.open && !addMenu.contains(e.target)) addMenu.open = false;
+    });
     const toolbar = h('div', { class: 'cv-toolbar' },
       saveBtn,
       h('button', { class: 'save-list-btn', onclick: e => save(e.target, true) }, '저장하고 목록으로'),
       h('span', { class: 'cv-sep' }),
       modeBtns,
-      h('button', { type: 'button', onclick: () => addSection('fields') }, '+ 칸 묶음'),
-      h('button', { type: 'button', onclick: () => addSection('list'), title: '기능·소지품처럼 줄이 늘어나는 표' }, '+ 표'),
-      h('button', { type: 'button', onclick: () => addSection('grid'), title: '격자 모양 특기표' }, '+ 특기표'),
+      addMenu,
       h('button', { type: 'button', onclick: () => select({ kind: 'import' }), title: '다른 템플릿의 카드를 통째로 복사해 와요' }, '⤵ 카드 가져오기'),
       h('button', { type: 'button', onclick: () => select({ kind: 'meta' }) }, '⚙ 템플릿 설정 · 코코포리아'),
       h('span', { class: 'muted small cv-tip' }, '카드·칸을 끌어서 옮기고 ◢ 모서리로 크기를 바꿔요. 휴대폰은 꾹 눌러서 옮겨요.'));

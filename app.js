@@ -490,7 +490,27 @@
   async function charactersUsing(key) {
     return (await loadCharacters()).filter(c => tplKeysOf(c).includes(key));
   }
-  const firstImageKind = images => (IMAGE_KINDS.find(([k]) => images && images[k]) || [])[0] || null;
+  // 이미지: images = { head: [{ id, src, credit }], bust: [...], half: [...], full: [...] }
+  // (예전 형식 head: "repo:…" 한 장도 읽을 수 있게 바꿔 줌) · 대표 이미지: 캐릭터 목록용 char.cover, 시트마다 sheet.cover (이미지 id)
+  function normalizeImages(images) {
+    const out = {};
+    for (const [k] of IMAGE_KINDS) {
+      const v = images && images[k];
+      if (typeof v === 'string' && v) out[k] = [{ id: `${k}-1`, src: v }];
+      else if (Array.isArray(v)) out[k] = v.filter(x => x && (x.src || x.pending)).map((x, i) => ({ ...x, id: x.id || `${k}-${i + 1}` }));
+      else out[k] = [];
+    }
+    return out;
+  }
+  const allImages = images => IMAGE_KINDS.flatMap(([k]) => ((images && images[k]) || []).map(img => ({ kind: k, img })));
+  const findImage = (images, id) => (id ? allImages(images).find(x => x.img.id === id) || null : null);
+  // 캐릭터 목록에 보여 줄 이미지: 정한 대표 → 없으면 두상·흉상·반신·전신 순서로 첫 장
+  function coverOf(c) {
+    const imgs = normalizeImages(c.images);
+    const hit = findImage(imgs, c.cover) || allImages(imgs)[0];
+    return hit ? hit.img.src : null;
+  }
+  const newImageId = kind => `${kind}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
   // 이미지 표시용 주소 만들기 (저장소 이미지는 받아서 임시 주소로)
   const MIME = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif' };
@@ -639,8 +659,8 @@
         const thumb = h('div', { class: 'char-thumb' }, img);
         const th = themeOf(c.colors, c.theme);
         if (th.bg) thumb.style.background = th.bg;
-        const kind = firstImageKind(c.images);
-        if (kind) imageSrc(c.images[kind]).then(src => { if (src) img.src = src; else thumb.classList.add('empty'); }).catch(() => thumb.classList.add('empty'));
+        const cover = coverOf(c);
+        if (cover) imageSrc(cover).then(src => { if (src) img.src = src; else thumb.classList.add('empty'); }).catch(() => thumb.classList.add('empty'));
         else thumb.classList.add('empty');
         const keys = tplKeysOf(c);
         return h('a', { class: 'char-card', 'data-key': c.id, href: `#/c/${encodeURIComponent(c.id)}` }, thumb,
@@ -712,16 +732,21 @@
   function shareUrl(gistId) { return `${location.origin}${location.pathname}?share=${gistId}`; }
   async function snapshot(char, key, template) {
     const images = {};
+    const src = normalizeImages(char.images);
     for (const [k] of IMAGE_KINDS) {
-      if (!char.images || !char.images[k]) continue;
-      try { images[k] = await shareableImage(char.images[k]); } catch { /* 이미지를 못 읽으면 빼고 공유 */ }
+      images[k] = [];
+      for (const im of src[k]) {
+        try { images[k].push({ id: im.id, src: await shareableImage(im.src), ...(im.credit ? { credit: im.credit } : {}) }); }
+        catch { /* 이미지를 못 읽으면 빼고 공유 */ }
+      }
     }
+    const cover = (char.sheets[key] && char.sheets[key].cover) || char.cover || null;
     const sh = JSON.parse(JSON.stringify(char.sheets[key]));
     fillDefaults(template, sh);
     E.syncLinkedRows(template, sh, await loadDatasets());
     return JSON.stringify({
       format: 'trpg-sheet-share/2', sharedAt: new Date().toISOString(), template,
-      character: { name: char.name, images, colors: char.colors || {}, theme: char.theme || {} }, sheet: { values: sh.values, lists: sh.lists, grids: sh.grids || {} },
+      character: { name: char.name, images, cover, colors: char.colors || {}, theme: char.theme || {} }, sheet: { values: sh.values, lists: sh.lists, grids: sh.grids || {} },
     });
   }
   async function gistBody(char, key, template) {
@@ -749,80 +774,132 @@
     }
   }
 
-  // ---------------- 인장(이미지) 칸: 왼쪽에 따로 ----------------
-  // edit: { pending: {kind: {blob, ext, url}}, onChange } 를 주면 편집 가능
-  function renderPortrait(images, edit) {
-    images = images || {};
-    const has = k => !!(images[k] || (edit && edit.pending[k]));
+  // ---------------- 인장(이미지) 칸 ----------------
+  // images: normalizeImages 형식. edit: { pending: Map(id → {blob, ext, url}), onChange, viewOnly }
+  // opt: { initialId, cover, sheetCover, hasSheet, onCover(id|null), onSheetCover(id|null) }
+  function renderPortrait(images, edit, opt) {
+    opt = opt || {};
     const viewOnly = !edit || edit.viewOnly; // 읽기 모드: 있는 이미지만, 고치는 버튼 없음
-    const kinds = viewOnly ? IMAGE_KINDS.filter(([k]) => has(k)) : IMAGE_KINDS;
+    const list = k => images[k] || (images[k] = []);
+    const kinds = viewOnly ? IMAGE_KINDS.filter(([k]) => list(k).length) : IMAGE_KINDS;
     const panel = h('aside', { class: 'portrait-panel' });
     if (!kinds.length) { panel.classList.add('no-image'); return panel; }
-    let current = (kinds.find(([k]) => has(k)) || kinds[0])[0];
+    const start = findImage(images, opt.initialId);
+    let current = start && kinds.some(([k]) => k === start.kind) ? start.kind : (kinds.find(([k]) => list(k).length) || kinds[0])[0];
+    const pick = {}; // 종류마다 지금 보고 있는 이미지 id
+    if (start) pick[start.kind] = start.img.id;
     const tabs = h('div', { class: 'portrait-tabs', role: 'tablist' });
     const frame = h('div', { class: 'portrait-frame' });
+    const credit = h('div', { class: 'portrait-credit' });
+    const strip = h('div', { class: 'portrait-strip' });
     const controls = h('div', { class: 'portrait-controls' });
-
-    async function srcOf(k) {
-      if (edit && edit.pending[k]) return edit.pending[k].url;
-      return imageSrc(images[k]);
+    const kindLabel = k => IMAGE_KINDS.find(x => x[0] === k)[1];
+    const cur = () => { const l = list(current); return l.find(x => x.id === pick[current]) || l[0] || null; };
+    async function srcOf(im) {
+      if (!im) return null;
+      if (edit && edit.pending && edit.pending.has(im.id)) return edit.pending.get(im.id).url;
+      return imageSrc(im.src);
     }
     function drawTabs() {
-      tabs.replaceChildren(...(kinds.length > 1 || !viewOnly ? kinds.map(([k, label]) => h('button', {
-        type: 'button', role: 'tab', class: 'portrait-tab' + (k === current ? ' active' : '') + (has(k) ? '' : ' empty'),
-        'aria-selected': String(k === current), onclick: () => { current = k; drawAll(); },
-      }, label)) : []));
+      tabs.replaceChildren(...(kinds.length > 1 || !viewOnly ? kinds.map(([k, label]) => {
+        const n = list(k).length;
+        return h('button', {
+          type: 'button', role: 'tab', class: 'portrait-tab' + (k === current ? ' active' : '') + (n ? '' : ' empty'),
+          'aria-selected': String(k === current), onclick: () => { current = k; drawAll(); },
+        }, label, n > 1 ? h('small', {}, ` ${n}`) : null);
+      }) : []));
     }
     async function drawFrame() {
-      const k = current;
-      if (!has(k)) {
-        frame.replaceChildren(h('div', { class: 'portrait-empty' }, edit ? `${IMAGE_KINDS.find(x => x[0] === k)[1]} 이미지가 없어요` : ''));
-        return;
-      }
+      const im = cur(), k = current;
+      credit.replaceChildren();
+      if (!im) { frame.replaceChildren(h('div', { class: 'portrait-empty' }, edit && !viewOnly ? `${kindLabel(k)} 이미지가 없어요` : '')); return; }
       frame.replaceChildren(h('div', { class: 'portrait-empty' }, '불러오는 중…'));
+      if (im.credit) {
+        const t = String(im.credit).trim();
+        credit.append(h('span', { class: 'muted small' }, '출처: '),
+          /^https?:\/\/\S+$/i.test(t) ? h('a', { href: t, target: '_blank', rel: 'noopener noreferrer' }, t) : h('span', {}, t));
+      }
       try {
-        const src = await srcOf(k);
-        if (k !== current) return;
-        frame.replaceChildren(src ? h('img', { src, alt: IMAGE_KINDS.find(x => x[0] === k)[1] }) : h('div', { class: 'portrait-empty' }, '이미지를 표시할 수 없어요'));
+        const src = await srcOf(im);
+        if (k !== current || cur() !== im) return;
+        frame.replaceChildren(src ? h('img', { src, alt: kindLabel(k) }) : h('div', { class: 'portrait-empty' }, '이미지를 표시할 수 없어요'));
       } catch (e) {
         if (k === current) frame.replaceChildren(h('div', { class: 'portrait-empty' }, '이미지를 불러오지 못했어요'));
       }
     }
-    function drawControls() {
-      if (viewOnly) return;
+    function drawStrip() {
+      const l = list(current);
+      if (viewOnly && l.length < 2) { strip.replaceChildren(); strip.hidden = true; return; }
+      strip.hidden = false;
+      const active = cur();
+      strip.replaceChildren(...l.map(im => {
+        const img = h('img', { alt: '' });
+        srcOf(im).then(src => { if (src) img.src = src; }).catch(() => {});
+        return h('button', { type: 'button', class: 'portrait-thumb' + (im === active ? ' active' : ''), title: im.credit ? `출처: ${im.credit}` : '',
+          onclick: () => { pick[current] = im.id; drawAll(); } }, img,
+          !viewOnly && opt.cover === im.id ? h('span', { class: 'thumb-badge cover', title: '캐릭터 목록 대표' }, '★') : null,
+          !viewOnly && opt.sheetCover === im.id ? h('span', { class: 'thumb-badge sheet', title: '이 시트 대표' }, '📄') : null);
+      }));
+    }
+    function addImage(entry, pendingFile) {
       const k = current;
-      const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
-        const f = e.target.files[0];
-        if (!f) return;
-        try {
-          const { blob, ext } = await prepareImage(f);
-          if (edit.pending[k]) URL.revokeObjectURL(edit.pending[k].url);
-          edit.pending[k] = { blob, ext, url: URL.createObjectURL(blob) };
-          edit.onChange(); drawAll();
-        } catch (err) { toast(err.message, true); }
+      const im = { id: newImageId(k), ...entry };
+      list(k).push(im);
+      if (pendingFile) edit.pending.set(im.id, pendingFile);
+      pick[k] = im.id;
+      edit.onChange(); drawAll();
+    }
+    function drawControls() {
+      if (viewOnly) { controls.replaceChildren(); return; }
+      const im = cur();
+      const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async e => {
+        for (const f of [...e.target.files]) {
+          try {
+            const { blob, ext } = await prepareImage(f);
+            addImage({ src: null, pending: true }, { blob, ext, url: URL.createObjectURL(blob) });
+          } catch (err) { toast(err.message, true); }
+        }
       } });
-      const urlBox = h('div', { class: 'row tight', hidden: true },
-        h('input', { type: 'url', placeholder: 'https://… 이미지 주소', value: images[k] && !images[k].startsWith('repo:') ? images[k] : '' }),
-        h('button', { type: 'button', onclick: e => {
-          const v = e.target.previousSibling.value.trim();
+      const urlInput = h('input', { type: 'url', placeholder: 'https://… 이미지 주소' });
+      const urlBox = h('div', { class: 'row tight', hidden: true }, urlInput,
+        h('button', { type: 'button', onclick: () => {
+          const v = urlInput.value.trim();
           if (!/^https:\/\//i.test(v)) return toast('https:// 로 시작하는 주소를 넣어 주세요.', true);
-          if (edit.pending[k]) { URL.revokeObjectURL(edit.pending[k].url); delete edit.pending[k]; }
-          images[k] = v; edit.onChange(); drawAll();
-        } }, '적용'));
+          addImage({ src: v });
+        } }, '추가'));
+      const l = list(current), idx = im ? l.indexOf(im) : -1;
+      const move = d => { const j = idx + d; if (j < 0 || j >= l.length) return; l.splice(idx, 1); l.splice(j, 0, im); edit.onChange(); drawAll(); };
       controls.replaceChildren(file,
         h('div', { class: 'row tight' },
-          h('button', { type: 'button', onclick: () => file.click() }, has(k) ? '파일 바꾸기' : '파일 올리기'),
-          h('button', { type: 'button', onclick: () => { urlBox.hidden = !urlBox.hidden; } }, '주소로 넣기'),
-          has(k) ? h('button', { type: 'button', class: 'danger ghost', onclick: () => {
-            if (edit.pending[k]) { URL.revokeObjectURL(edit.pending[k].url); delete edit.pending[k]; }
-            images[k] = null; edit.onChange(); drawAll();
-          } }, '지우기') : null),
+          h('button', { type: 'button', onclick: () => file.click() }, `+ ${kindLabel(current)} 파일 추가`),
+          h('button', { type: 'button', onclick: () => { urlBox.hidden = !urlBox.hidden; if (!urlBox.hidden) urlInput.focus(); } }, '+ 주소로 추가')),
         urlBox,
-        h('p', { class: 'muted small' }, '저장을 눌러야 반영돼요. 큰 이미지는 자동으로 줄여서 저장해요.'));
+        im ? h('div', { class: 'portrait-edit' },
+          h('label', { class: 'mini-field' }, h('span', {}, '출처'),
+            h('input', { value: im.credit || '', placeholder: '예: 그림 @작가 / https://…', oninput: e => {
+              if (e.target.value.trim()) im.credit = e.target.value; else delete im.credit;
+              edit.onChange(); drawFrame();
+            } })),
+          h('div', { class: 'row tight' },
+            h('button', { type: 'button', class: opt.cover === im.id ? 'on-pill' : '', title: '캐릭터 목록 카드에 보여 줄 이미지',
+              onclick: () => { opt.onCover(opt.cover === im.id ? null : im.id); } }, opt.cover === im.id ? '★ 목록 대표 (해제)' : '☆ 목록 대표로'),
+            opt.hasSheet ? h('button', { type: 'button', class: opt.sheetCover === im.id ? 'on-pill' : '', title: '지금 시트를 열 때 처음 보여 줄 이미지',
+              onclick: () => { opt.onSheetCover(opt.sheetCover === im.id ? null : im.id); } }, opt.sheetCover === im.id ? '📄 이 시트 대표 (해제)' : '📄 이 시트 대표로') : null,
+            l.length > 1 ? h('button', { type: 'button', class: 'small-btn', title: '앞으로', disabled: idx === 0, onclick: () => move(-1) }, '◀') : null,
+            l.length > 1 ? h('button', { type: 'button', class: 'small-btn', title: '뒤로', disabled: idx === l.length - 1, onclick: () => move(1) }, '▶') : null,
+            h('button', { type: 'button', class: 'danger ghost', onclick: () => {
+              if (edit.pending.has(im.id)) { URL.revokeObjectURL(edit.pending.get(im.id).url); edit.pending.delete(im.id); }
+              l.splice(idx, 1);
+              if (opt.cover === im.id) opt.onCover(null, true);
+              if (opt.sheetCover === im.id) opt.onSheetCover(null, true);
+              pick[current] = (l[Math.min(idx, l.length - 1)] || {}).id;
+              edit.onChange(); drawAll();
+            } }, '이 이미지 지우기'))) : null,
+        h('p', { class: 'muted small' }, '종류마다 여러 장 넣을 수 있어요. 저장을 눌러야 반영되고, 큰 이미지는 자동으로 줄여서 저장해요.'));
     }
-    function drawAll() { drawTabs(); drawFrame(); drawControls(); }
+    function drawAll() { drawTabs(); drawFrame(); drawStrip(); drawControls(); }
     drawAll();
-    panel.append(tabs, frame, controls);
+    panel.append(tabs, frame, credit, strip, controls);
     return panel;
   }
 
@@ -833,14 +910,14 @@
     try {
       [{ data: char, sha }, templates, datasets] = await Promise.all([readJson(charPath(id)), loadTemplates(true), loadDatasets(true)]);
     } catch (e) { return failed(e); }
-    char.images = char.images || {};
+    char.images = normalizeImages(char.images);
     char.sheets = char.sheets || {};
     char.colors = char.colors || {};
     normalizeColors(char);
     char.theme = char.theme || {};
-    const pending = {};        // 아직 저장 안 한 새 이미지
-    const replaced = new Set(); // 저장할 때 지울 예전 저장소 이미지
-    const originalImages = { ...char.images };
+    const pending = new Map();  // 아직 저장 안 한 새 이미지 (이미지 id → 파일)
+    const repoPaths = imgs => new Set(allImages(imgs).map(x => x.img.src).filter(v => typeof v === 'string' && v.startsWith('repo:')).map(v => v.slice(5)));
+    let savedPaths = repoPaths(char.images); // 저장소에 있는 인장 (저장할 때 빠진 것은 지움)
     const markDirty = () => setDirty(true);
 
     // 읽기 / 편집 모드 (마지막에 고른 모드를 이 브라우저에 기억)
@@ -861,27 +938,28 @@
     async function save(btn) {
       if (btn) btn.disabled = true;
       try {
-        for (const [k, p] of Object.entries(pending)) {
-          const path = `images/${char.id}/${k}-${Date.now().toString(36)}.${p.ext}`;
+        for (const { img } of allImages(char.images)) {
+          const p = pending.get(img.id);
+          if (!p) continue;
+          const path = `images/${char.id}/${img.id}.${p.ext}`;
           await gh(contentsPath(path), { method: 'PUT', body: { message: `인장 올리기: ${char.name}`, content: await blobToBase64(p.blob) } });
           blobCache.set(path, Promise.resolve(p.blob));
           urlCache.set(path, p.url);
-          char.images[k] = 'repo:' + path;
-          delete pending[k];
+          img.src = 'repo:' + path;
+          delete img.pending;
+          pending.delete(img.id);
         }
-        for (const [k] of IMAGE_KINDS) {
-          const before = originalImages[k];
-          if (before && before.startsWith('repo:') && before !== char.images[k]) replaced.add(before.slice(5));
-          if (!char.images[k]) delete char.images[k];
-        }
+        // 대표 이미지가 지워졌으면 정리
+        if (char.cover && !findImage(char.images, char.cover)) delete char.cover;
+        for (const sh of Object.values(char.sheets)) if (sh.cover && !findImage(char.images, sh.cover)) delete sh.cover;
         char.updated = new Date().toISOString();
         sha = await writeJson(charPath(char.id), char, sha, `캐릭터 저장: ${char.name}`);
-        Object.assign(originalImages, char.images);
-        for (const k of Object.keys(originalImages)) if (!char.images[k]) delete originalImages[k];
-        if (replaced.size) {
+        const nowPaths = repoPaths(char.images);
+        const gone = [...savedPaths].filter(x => !nowPaths.has(x));
+        savedPaths = nowPaths;
+        if (gone.length) {
           const listing = await listDir(`images/${char.id}`);
-          for (const f of listing) if (replaced.has(f.path)) { try { await deleteFile(f.path, f.sha, '예전 인장 정리'); } catch {} }
-          replaced.clear();
+          for (const f of listing) if (gone.includes(f.path)) { try { await deleteFile(f.path, f.sha, '지운 인장 정리'); } catch {} }
         }
         let shareFail = null;
         for (const k of sheetKeys()) {
@@ -920,16 +998,25 @@
     const sheetArea = h('div', { class: 'sheet-area' });
     const sheetTools = h('div', { class: 'sheet-tools row' }); // 공유 · 코코포리아 버튼 (읽기/편집 버튼 왼쪽)
     const layout = h('div', { class: 'char-layout' });
+    let portraitView = null; // 대표를 바꾼 직후에는 그 이미지를 계속 보여 줌
     function drawPortrait() {
       // 편집할 때는 인장 칸을 맨 위에 가로로 놓아서 시트가 화면 너비를 다 쓰게
       layout.classList.toggle('editing', editing);
-      portraitSlot.replaceChildren(renderPortrait(char.images, { pending, onChange: markDirty, viewOnly: !editing }));
+      const sh = currentKey ? char.sheets[currentKey] : null;
+      portraitSlot.replaceChildren(renderPortrait(char.images, { pending, onChange: markDirty, viewOnly: !editing }, {
+        initialId: portraitView || (sh && sh.cover) || char.cover,
+        cover: char.cover || null, sheetCover: (sh && sh.cover) || null, hasSheet: !!sh,
+        onCover: (id, quiet) => { if (id) char.cover = id; else delete char.cover; portraitView = id || portraitView; markDirty(); if (!quiet) drawPortrait(); },
+        onSheetCover: (id, quiet) => { if (!sh) return; if (id) sh.cover = id; else delete sh.cover; portraitView = id || portraitView; markDirty(); if (!quiet) drawPortrait(); },
+      }));
     }
 
     function selectSheet(key) {
+      const changedSheet = key !== currentKey;
       currentKey = key;
       history.replaceState(null, '', `#/c/${encodeURIComponent(char.id)}${key ? '/' + encodeURIComponent(key) : ''}`);
       state.hash = location.hash.slice(1);
+      if (changedSheet) { portraitView = null; drawPortrait(); } // 시트마다 정한 대표 이미지로
       drawTabs();
       drawSheet();
     }
@@ -951,6 +1038,23 @@
       openRule = t; listOpen = true;
       markDirty();
       selectSheet(k);
+    }
+    // 시트 복사: 값·표·특기표 체크를 그대로 가진 새 시트 (공유 설정은 빼고)
+    function copySheet(k) {
+      const src = char.sheets[k];
+      if (!src) return;
+      const t = sheetTpl(k, src);
+      const copy = JSON.parse(JSON.stringify(src));
+      delete copy.share;
+      copy.template = t;
+      copy.title = `${titleOf(k)} 사본`;
+      copy.created = copy.updated = new Date().toISOString();
+      const nk = `${t}~${Date.now().toString(36)}`;
+      char.sheets[nk] = copy;
+      openRule = t; listOpen = true;
+      markDirty();
+      selectSheet(nk);
+      toast(`"${copy.title}"를 만들었어요. 저장을 눌러야 남아요.`);
     }
     function drawTabs() {
       if (currentKey) { openRule = sheetTpl(currentKey, char.sheets[currentKey]); lastOfRule[openRule] = currentKey; }
@@ -1073,6 +1177,7 @@
       sheetArea.replaceChildren(...[
         !editing ? null : h('div', { class: 'sheet-actions row' },
           h('label', { class: 'mini-field sheet-title-field' }, h('span', {}, '시트 이름'), titleInput),
+          h('button', { type: 'button', title: '이 시트의 내용을 그대로 복사해서 같은 룰의 새 시트를 만들어요', onclick: () => copySheet(key) }, '⧉ 이 시트 복사'),
           h('a', { class: 'button-link', href: `#/template/${encodeURIComponent(tplKey)}` }, '템플릿 편집'),
           h('button', { class: 'danger ghost', onclick: e => removeSheet(e.target) }, '이 시트 삭제')),
         sheetBody = renderSheet(template, fillDefaults(template, sheet),
@@ -1205,9 +1310,9 @@
       let colors = {}, theme = {};
       if (snap.format === 'trpg-sheet-share/2') {
         name = snap.character.name; sheet = snap.sheet;
-        images = snap.character.images || {}; colors = normalizeColors({ colors: snap.character.colors || {} }).colors; theme = snap.character.theme || {};
+        images = normalizeImages(snap.character.images || {}); colors = normalizeColors({ colors: snap.character.colors || {} }).colors; theme = snap.character.theme || {};
       }
-      else if (snap.format === 'trpg-sheet-share/1') { name = snap.sheet.name; images = {}; sheet = snap.sheet; }
+      else if (snap.format === 'trpg-sheet-share/1') { name = snap.sheet.name; images = normalizeImages({}); sheet = snap.sheet; }
       else throw new Error('지원하지 않는 공유본 형식이에요.');
       document.title = `${name} — 공유된 시트`;
       const note = h('p', { class: 'muted share-note' }, `읽기 전용 공유본 · ${new Date(snap.sharedAt).toLocaleString('ko-KR')} 기준`);
@@ -1217,7 +1322,7 @@
           h('span', { class: 'rule-tag' }, (snap.template && snap.template.rule) || ''),
           h('button', { class: 'ccfolia-btn', onclick: () => copyCcfolia(snap.template, { name, values: sheet.values, lists: sheet.lists, grids: sheet.grids }, location.href, note) }, '코코포리아로 복사')),
         note,
-        h('div', { class: 'char-layout' }, renderPortrait(images, null),
+        h('div', { class: 'char-layout' }, renderPortrait(images, null, { initialId: snap.character && snap.character.cover }),
           h('div', { class: 'char-main' }, renderSheet(snap.template, sheet, { readonly: true, accent: themeOf(colors, theme).accent }))));
       applyTheme(themeOf(colors, theme));
     } catch (e) { failed(e); }
@@ -1304,8 +1409,9 @@
 
   // ---------------- 시트 그리기 (모든 룰 공통) ----------------
   const openFolds = new WeakSet(); // 펼쳐 둔 "숨긴 칸"은 다시 그려도 펼친 채로
-  const openSections = new WeakSet(); // 펼쳐 둔 "숨긴 묶음"도 마찬가지
-  const openToggles = new WeakSet(); // 펼쳐 둔 "접어 둔 카드"
+  const openSections = new WeakSet(); // 펼쳐 둔 "숨긴 카드"도 마찬가지
+  const openToggles = new WeakSet();
+  const openFieldToggles = new WeakSet(); // 펼쳐 둔 "접어 둔 칸" // 펼쳐 둔 "접어 둔 카드"
   function renderSheet(template, sheet, { readonly, onChange, accent, datasets, exactLayout }) {
     sheet.values = sheet.values || {};
     sheet.lists = sheet.lists || {};
@@ -1381,6 +1487,21 @@
             p.label)]));
       }
       const cls = ['field', f.formula ? 'is-computed' : '', f.type === 'checkbox' ? 'is-check' : '', f.wide ? 'wide' : '', parts.length ? 'has-parts' : ''].join(' ');
+      if (f.toggle && !exactLayout) {
+        // 접어 둔 칸: 이름만 보이고, 이름을 누르면 펼쳐짐 (읽기·공유 화면에서도)
+        const el = h('label', { class: cls + ' field-toggle' + (openFieldToggles.has(f) ? ' open' : ''), 'data-ref': f.id },
+          h('span', { class: 'field-toggle-name', role: 'button', tabindex: 0, 'aria-expanded': String(openFieldToggles.has(f)),
+            onclick: e => {
+              e.preventDefault();
+              const open = !el.classList.contains('open');
+              el.classList.toggle('open', open); e.currentTarget.setAttribute('aria-expanded', String(open));
+              if (open) openFieldToggles.add(f); else openFieldToggles.delete(f);
+            },
+            onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } } },
+            f.label || f.id),
+          h('div', { class: 'field-toggle-body' }, control, f.hint ? h('small', { class: 'muted' }, f.hint) : null));
+        return el;
+      }
       return h('label', { class: cls, 'data-ref': f.id }, h('span', {}, f.label || f.id), control,
         f.hint ? h('small', { class: 'muted' }, f.hint) : null);
     }
@@ -1612,7 +1733,7 @@
       if (s.folded) {
         target = h('details', { class: 'folded-section', open: openSections.has(s),
           ontoggle: e => { if (e.target.open) openSections.add(s); else openSections.delete(s); } },
-          h('summary', {}, h('h2', {}, s.title || ''), h('span', { class: 'muted small' }, '숨긴 묶음')));
+          h('summary', {}, h('h2', {}, s.title || ''), h('span', { class: 'muted small' }, '숨긴 카드')));
         card.append(target);
       } else if (s.toggle) {
         // 접어 둔 카드: 읽기·공유 화면에서도 제목을 눌러 펼쳐 볼 수 있음 (템플릿 편집기에서는 펼친 채로)
