@@ -895,3 +895,5 @@ button.on-pill { border-color: var(--accent); color: var(--accent); font-weight:
   .char-layout.editing .portrait-panel { grid-template-areas: "tabs" "frame" "credit" "strip" "controls"; grid-template-rows: none; }
   .char-layout.editing .portrait-frame { grid-row: auto; }
 }
+table.list td .cell-max { flex-wrap: nowrap; min-width: 110px; } table.list td .cell-max input { min-width: 3em; }
+table.list td .cell-max input { flex: 0 1 5em; width: 5em; } table.list td .cell-max output.computed { flex: 0 0 auto; }

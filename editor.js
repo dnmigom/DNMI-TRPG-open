@@ -176,7 +176,10 @@
         if (f.formula !== undefined) f.formula = fn(f.formula, null);
         if (f.max !== undefined && typeof f.max === 'string') f.max = fn(f.max, null);
       }
-      for (const l of allLists()) for (const c of l.columns) if (c.formula !== undefined) c.formula = fn(c.formula, l);
+      for (const l of allLists()) for (const c of l.columns) {
+        if (c.formula !== undefined) c.formula = fn(c.formula, l);
+        if (typeof c.max === 'string') c.max = fn(c.max, l);
+      }
       const cc = draft.ccfolia;
       if (cc) {
         const inText = (t, list) => E.mapBraces(t, e => (e.trim().startsWith('#') ? `{${e}}` : `{${fn(e, list)}}`));
@@ -443,7 +446,7 @@
             helperStatus.classList.add('ok');
             return;
           }
-          v = r.cell(ctx.list.id, 0, ctx.col.id);
+          v = ctx.prop === 'max' ? r.rowEvaluate(ctx.list.id, 0, src) : r.cell(ctx.list.id, 0, ctx.col.id);
         } else v = ctx.expr || ctx.prop === 'max' ? r.evaluate(src) : r.get(ctx.field.id);
         helperStatus.textContent = `✓ 미리보기 값: ${E.format(v)}` + (ctx.list ? ' (첫 줄 기준)' : '');
         helperStatus.classList.add('ok');
@@ -631,6 +634,8 @@
           }),
           iconBtn('×', '열 삭제', () => { if (!colGuard(l, c)) return; l.columns.splice(i, 1); changed(); drawEditor(); }, 'danger')),
         kind === 'formula' ? formulaInput(c, 'formula', { list: l, col: c, prop: 'formula' }, '예: 기본 + 투자') : null,
+        kind === 'number' ? h('div', { class: 'mini-field' }, h('span', {}, '최대값 표시 (선택 · 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'),
+          formulaInput(c, 'max', { list: l, col: c, prop: 'max', optional: true }, '예: 10 또는 기본 * 2')) : null,
         kind === 'select' ? h('label', { class: 'mini-field' }, h('span', {}, '선택지 (쉼표로 구분)'),
           h('input', { value: (c.options || []).join(', '), placeholder: '예: 주동작, 보조동작, 상시', oninput: e => {
             c.options = e.target.value.split(',').map(x => x.trim()).filter(Boolean); changed();
@@ -1321,7 +1326,10 @@
       for (const x of secs) {
         if (x.type === 'list') {
           const cols = new Set((x.columns || []).map(c => c.id));
-          for (const c of x.columns || []) if (c.formula !== undefined) c.formula = remap(c.formula, cols);
+          for (const c of x.columns || []) {
+            if (c.formula !== undefined) c.formula = remap(c.formula, cols);
+            if (typeof c.max === 'string') c.max = remap(c.max, cols);
+          }
         } else if (x.type !== 'grid') {
           for (const f of x.fields || []) for (const y of [f, ...(f.parts || [])]) {
             if (y.formula !== undefined) y.formula = remap(y.formula);

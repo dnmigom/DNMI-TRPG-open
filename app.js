@@ -1548,7 +1548,7 @@
               if (!row._edited.length) delete row._edited;
               if (onChange) onChange(); draw();
             } }, '↺');
-          const ed = plainCell(c, row);
+          const ed = plainCell(c, row, i);
           const mark = () => {
             const same = String(row[c.id] ?? '') === String(entry[c.from] ?? '');
             const list = new Set(Array.isArray(row._edited) ? row._edited : []);
@@ -1565,9 +1565,9 @@
           if (entry && edited) return h('div', { class: 'linked-cell is-linked is-edited', title: '데이터 값을 이 시트에서 고친 값' }, String(row[c.id] ?? ''));
           return h('div', { class: 'linked-cell' + (link && c.from ? ' is-linked' : ''), title: link && c.from ? '데이터에서 불러온 값' : '' }, String(row[c.id] ?? ''));
         }
-        return plainCell(c, row);
+        return plainCell(c, row, i);
       }
-      function plainCell(c, row) {
+      function plainCell(c, row, i) {
         if (c.type === 'select') {
           // 선택 목록 열: 고르기만 하면 됨 (선택지에 없는 예전 값도 그대로 보여 줌)
           const cur = String(row[c.id] ?? ''), opts = c.options || [];
@@ -1582,7 +1582,13 @@
             onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) e.preventDefault(); },
             oninput: e => { const v = e.target.value.replace(/\n/g, ' '); if (v !== e.target.value) e.target.value = v; row[c.id] = v; changed(); } }));
         }
-        return input(c.type || 'text', row[c.id], v => { row[c.id] = v; }, 2);
+        const el = input(c.type || 'text', row[c.id], v => { row[c.id] = v; }, 2);
+        if (c.type === 'number' && c.max !== undefined && String(c.max).trim() !== '' && i !== undefined) {
+          // 숫자 열의 최대값: [값] / [최대] (같은 줄의 다른 열로 계산할 수도 있음)
+          return h('div', { class: 'with-max cell-max' }, el, h('span', { class: 'slash' }, '/'),
+            computedCell(r => r.rowEvaluate(s.id, i, c.max)));
+        }
+        return el;
       }
       function draw() {
         updaters.length = baseUpdaters; // 표를 다시 그릴 때 이전 줄의 계산기를 정리
