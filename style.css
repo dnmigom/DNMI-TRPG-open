@@ -1033,3 +1033,39 @@ table.list td > textarea, table.list td > input:not([type="checkbox"]), table.li
 .stat-chars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .stat-char { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; text-decoration: none; color: var(--ink); background: var(--field); }
 .stat-char:hover { border-color: var(--accent); }
+
+/* ================= 내 캐릭터: 제목 · 검색 · 정렬 · 배치 · 새 캐릭터를 한 줄에 ================= */
+.home-bar h1 { margin: 0; }
+.home-bar .search { flex: 0 1 240px; margin-left: 8px; }
+.home-bar .new-char-btn { margin-left: auto; }
+.pop-wrap { position: relative; }
+.pop-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 0.875rem; white-space: nowrap; }
+.pop-btn.open, .pop-btn:hover { border-color: var(--accent); color: var(--accent); }
+.pop-ico { font-size: 0.9375rem; line-height: 1; }
+.pop-caret { font-size: 0.6875rem; opacity: .7; }
+.pop-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 220px; padding: 8px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 34px rgba(0, 0, 0, .16); }
+.pop-panel.align-right { left: auto; right: 0; }
+.pop-menu { display: grid; gap: 2px; }
+.pop-title { font-size: 0.8125rem; font-weight: 700; color: var(--muted); padding: 6px 10px 4px; }
+.pop-item { display: flex; align-items: center; gap: 8px; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 0.9375rem; white-space: nowrap; }
+.pop-item:hover { background: var(--field); }
+.pop-item.on { color: var(--accent); font-weight: 700; }
+.pop-check { width: 1em; display: inline-block; text-align: center; }
+.pop-layout { width: 280px; gap: 6px; }
+.pop-counts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; padding: 0 6px 6px; }
+.pop-count { padding: 6px 0; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 0.875rem; }
+.pop-count.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); font-weight: 700; }
+.pop-layout input[type="range"] { margin: 0 10px; width: calc(100% - 20px); }
+.pop-hint { margin: 0; padding: 2px 10px 6px; }
+.pop-foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 6px; }
+/* 카드 배치: 자동이면 크기에 맞춰 들어가는 만큼, 숫자면 한 줄에 그 수만큼 */
+.char-list { --card-scale: 1; grid-template-columns: repeat(auto-fill, minmax(min(calc(200px * var(--card-scale)), 100%), 1fr)); gap: calc(14px * var(--card-scale)); }
+.char-list.fixed-row { grid-template-columns: repeat(var(--per-row), minmax(0, 1fr)); }
+.char-list .char-card { font-size: calc(1rem * min(1.2, max(.8, var(--card-scale)))); }
+.char-list .char-info { padding: calc(10px * var(--card-scale)) calc(12px * var(--card-scale)); }
+@media (max-width: 640px) {
+  .home-bar h1 { flex: 1 1 100%; }
+  .home-bar .search { margin-left: 0; flex: 1 1 140px; }
+}
+.pop-layout input[type="range"] { border: 0; background: transparent; padding: 0; height: 22px; box-shadow: none; accent-color: var(--accent); } .pop-layout input[type="range"]:focus { outline: none; }

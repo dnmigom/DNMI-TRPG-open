@@ -610,18 +610,52 @@
       }
       const search = h('input', { type: 'search', placeholder: '캐릭터 검색', class: 'search', value: homeFilter.q });
       const grid = h('div', { class: 'char-list' });
-      const filterBar = h('div', { class: 'filter-bar' });
+      // 카드 배치: 한 줄에 놓을 카드 수(자동 또는 1~8)와 카드 크기(%) — 예전 작게/보통/크게 설정은 크기로 바꿔 읽음
+      if (prefs.scale === undefined) prefs.scale = { s: 70, m: 100, l: 140 }[prefs.size] || 100;
+      if (prefs.perRow === undefined) prefs.perRow = 'auto';
+      const sortBtn = h('button', { type: 'button', class: 'pop-btn', 'aria-haspopup': 'true' });
+      const layoutBtn = h('button', { type: 'button', class: 'pop-btn', 'aria-haspopup': 'true' }, h('span', { class: 'pop-ico' }, '⊞'), '배치');
+      const savePrefs = () => saveListPrefs('characters', prefs);
+      const sortPop = popover(sortBtn, close => h('div', { class: 'pop-menu' },
+        h('div', { class: 'pop-title' }, '정렬 기준'),
+        SORTS.map(([id, label]) => h('button', { type: 'button', class: 'pop-item' + (prefs.sort === id ? ' on' : ''), role: 'menuitemradio', 'aria-checked': String(prefs.sort === id),
+          onclick: () => { prefs.sort = id; savePrefs(); close(); draw(); } }, h('span', { class: 'pop-check' }, prefs.sort === id ? '✓' : ''), label))));
+      const layoutPop = popover(layoutBtn, close => {
+        const hint = h('p', { class: 'muted small pop-hint' });
+        const sizeLabel = h('div', { class: 'pop-title' });
+        const counts = h('div', { class: 'pop-counts' });
+        const sync = () => {
+          sizeLabel.textContent = `카드 크기 ${prefs.scale}%`;
+          hint.textContent = prefs.perRow === 'auto'
+            ? '화면 너비에 맞춰 들어가는 만큼 놓아요. 카드가 클수록 한 줄에 적게 놓여요.'
+            : `한 줄에 ${prefs.perRow}개씩 놓아요. 화면이 좁으면 카드가 작아져요.`;
+          counts.replaceChildren(...['auto', 1, 2, 3, 4, 5, 6, 7, 8].map(n => h('button', { type: 'button', class: 'pop-count' + (String(prefs.perRow) === String(n) ? ' on' : ''),
+            onclick: () => { prefs.perRow = n; savePrefs(); sync(); draw(); } }, n === 'auto' ? '자동' : String(n))));
+        };
+        const range = h('input', { type: 'range', min: 60, max: 160, step: 5, value: prefs.scale, 'aria-label': '카드 크기',
+          oninput: e => { prefs.scale = Number(e.target.value); savePrefs(); sync(); draw(); } });
+        sync();
+        return h('div', { class: 'pop-menu pop-layout' },
+          h('div', { class: 'pop-title' }, '한 줄에 놓을 카드'), counts,
+          sizeLabel, range, hint,
+          h('div', { class: 'pop-foot' }, h('button', { type: 'button', class: 'ghost small-btn', onclick: () => {
+            prefs.perRow = 'auto'; prefs.scale = 100; range.value = 100; savePrefs(); sync(); draw();
+          } }, '처음대로')));
+      });
       const f = homeFilter;
       // 룰·머리색·눈 색 필터는 "통계" 메뉴로 옮겼고, 여기서는 이름 검색만
       const passes = c => !f.q || String(c.name || '').toLowerCase().includes(f.q.toLowerCase());
       function drawFilters() {
-        filterBar.replaceChildren(...listTools(prefs, SORTS, () => { saveListPrefs('characters', prefs); draw(); }));
+        const cur = (SORTS.find(x => x[0] === prefs.sort) || SORTS[0])[1];
+        sortBtn.replaceChildren(h('span', { class: 'pop-ico' }, '⇅'), cur, h('span', { class: 'pop-caret' }, '▾'));
       }
       function draw() {
         f.q = search.value.trim();
         const list = sorted(chars.filter(c => passes(c)));
         drawFilters();
-        grid.className = `char-list size-${prefs.size}`;
+        grid.className = 'char-list' + (prefs.perRow === 'auto' ? '' : ' fixed-row');
+        grid.style.setProperty('--card-scale', String((prefs.scale || 100) / 100));
+        grid.style.setProperty('--per-row', prefs.perRow === 'auto' ? '' : String(prefs.perRow));
         grid.replaceChildren(...(list.length ? list.map(charCard) : [h('p', { class: 'muted' },
           chars.length ? '조건에 맞는 캐릭터가 없어요.' : '아직 캐릭터가 없어요. "새 캐릭터"로 첫 캐릭터를 만들어 보세요.')]));
         sortableCards(grid, dropped);
@@ -660,10 +694,10 @@
       } }, nameInput, h('button', { type: 'submit', class: 'primary' }, '만들기'));
 
       show(
-        h('div', { class: 'toolbar' }, h('h1', {}, '내 캐릭터'), search,
-          h('button', { class: 'primary', onclick: () => { newForm.hidden = false; nameInput.focus(); } }, '+ 새 캐릭터')),
+        h('div', { class: 'toolbar home-bar' }, h('h1', {}, '내 캐릭터'), search, sortPop, layoutPop,
+          h('button', { class: 'primary new-char-btn', onclick: () => { newForm.hidden = false; nameInput.focus(); } }, '+ 새 캐릭터')),
         oldSheets.length ? migrationBanner(oldSheets) : null,
-        newForm, filterBar, grid);
+        newForm, grid);
     } catch (e) { failed(e); }
   }
 
@@ -1973,6 +2007,29 @@
   const byName = (a, b) => String(a || '').localeCompare(String(b || ''), 'ko', { numeric: true });
 
   // 정렬 · 카드 크기 고르는 줄 (필터 막대 안에 들어감)
+  // 버튼을 누르면 아래에 작은 창이 열리는 것 (바깥을 누르거나 Esc면 닫힘). build(close) → 창 안 내용
+  function popover(btn, build) {
+    const wrap = h('div', { class: 'pop-wrap' }, btn);
+    let panel = null;
+    const close = () => {
+      if (!panel) return;
+      panel.remove(); panel = null; btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc);
+    };
+    const outside = e => { if (!wrap.contains(e.target)) close(); };
+    const esc = e => { if (e.key === 'Escape') { close(); btn.focus(); } };
+    btn.addEventListener('click', () => {
+      if (panel) return close();
+      panel = h('div', { class: 'pop-panel' }, build(close));
+      wrap.append(panel); btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+      // 화면 오른쪽 끝을 넘으면 오른쪽에 맞춤
+      const r = panel.getBoundingClientRect();
+      if (r.right > window.innerWidth - 8) panel.classList.add('align-right');
+      document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', esc);
+    });
+    return wrap;
+  }
+
   // noSize: 리스트형 목록(시트 템플릿·데이터)은 카드 크기 고르기 없음
   function listTools(prefs, sorts, onChange, { noSize } = {}) {
     const chip = (on, label, click) => h('button', { type: 'button', class: 'filter-chip' + (on ? ' on' : ''), onclick: click }, label);
