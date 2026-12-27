@@ -899,142 +899,6 @@ table.list td .cell-max { flex-wrap: nowrap; min-width: 110px; } table.list td .
 table.list td .cell-max input { flex: 0 1 5em; width: 5em; } table.list td .cell-max output.computed { flex: 0 0 auto; }
 .row-names { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; } table.list td input.row-max, .default-rows input.row-max { width: 4.5em; flex: 0 1 4.5em; }
 
-/* =====================================================================
-   심플 시트 디자인 — 스프레드시트처럼 얇은 선·회색 머리띠·왼쪽 칸 이름
-   (캐릭터 시트·공유 화면·템플릿 편집기 화면에 똑같이 적용, 기능은 그대로)
-   ===================================================================== */
-.sheet {
-  /* 회색 대신 메인 색(강조색)의 파스텔 톤: 머리띠·칸 이름은 옅게, 특기표 머리글은 진하게 */
-  --s-line: color-mix(in srgb, var(--accent) 30%, color-mix(in srgb, var(--ink) 14%, var(--card)));
-  --s-soft: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--ink) 7%, var(--card)));
-  --s-head: color-mix(in srgb, var(--accent) 16%, var(--card));
-  --s-label: color-mix(in srgb, var(--accent) 8%, var(--card));
-  --s-dark: color-mix(in srgb, var(--accent) 78%, var(--ink));
-  gap: 16px;
-}
-/* 카드: 둥근 모서리·그림자 없이 얇은 테두리, 제목은 가운데 회색 머리띠 */
-.sheet > .card { border: 1px solid var(--s-line); border-radius: 3px; padding: 0; background: var(--card); overflow: hidden; display: flex; flex-direction: column; }
-.sheet > .card > h2, .sheet > .card > details > summary {
-  margin: 0; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--s-line); background: var(--s-head);
-  text-align: center; font-size: 0.9375rem; font-weight: 800; letter-spacing: .03em; color: var(--ink);
-}
-.sheet > .card > details > summary { justify-content: center; position: relative; }
-.sheet > .card > details > summary h2 { margin: 0; padding: 0; border: 0; font-size: inherit; font-weight: inherit; }
-.sheet > .card > details > summary::after { position: absolute; right: 12px; }
-.sheet > .card > details:not([open]) > summary { border-bottom: 0; }
-.sheet > .card > details[open] > summary { margin-bottom: 0; }
-.sheet .toggle-section .toggle-hint { display: none; }
-
-/* 칸: [이름 | 값] 한 줄짜리 셀, 칸끼리는 얇은 선으로 나눔 */
-.sheet .fields.canvas, .sheet .fields.grid, .sheet .fields.stack { gap: 0; flex: 1 1 auto; }
-.sheet .fields.canvas { grid-auto-rows: minmax(38px, auto); }
-.sheet .fields.canvas > .field, .sheet .fields.grid > .field, .sheet .fields.stack > .field {
-  display: grid; grid-template-columns: minmax(56px, 38%) minmax(0, 1fr); align-items: stretch; gap: 0;
-  box-shadow: inset -1px 0 0 var(--s-soft), inset 0 -1px 0 var(--s-soft); container-type: inline-size; min-height: 38px;
-}
-.sheet .fields > .field > span {
-  display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px 6px;
-  background: var(--s-label); border-right: 1px solid var(--s-soft);
-  font-size: 0.8125rem; font-weight: 700; color: var(--ink); overflow-wrap: anywhere;
-}
-.sheet .fields > .field > :not(span):not(small) { align-self: center; margin: 4px 10px; min-width: 0; }
-.sheet .fields > .field > small { grid-column: 1 / -1; padding: 2px 8px 4px; }
-/* 좁은 칸은 이름을 위로 */
-@container (max-width: 150px) {
-  .sheet .fields > .field:not(.is-check) { grid-template-columns: minmax(0, 1fr); }
-}
-.sheet .fields > .field:not(.is-check) { }
-@supports not (container-type: inline-size) { .sheet .fields > .field { grid-template-columns: minmax(0, 1fr); } }
-/* 긴 글 칸·그림 칸: 이름은 위쪽 띠로 */
-.sheet .fields > .field:has(> textarea:not(.line-text)), .sheet .fields > .field:has(> .image-field), .sheet .fields > .field.field-toggle {
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr;
-}
-.sheet .fields > .field:has(> textarea:not(.line-text)) > span, .sheet .fields > .field:has(> .image-field) > span,
-.sheet .fields > .field.field-toggle > span { justify-content: flex-start; border-right: 0; border-bottom: 1px solid var(--s-soft); padding: 5px 10px; }
-.sheet .fields > .field:has(> textarea:not(.line-text)) > textarea { align-self: stretch; margin: 6px 10px; }
-.sheet .fields > .field.field-toggle > .field-toggle-body { margin: 4px 10px; }
-.sheet .fields > .field.field-toggle:not(.open) > span { border-bottom: 0; }
-/* 체크 칸: ☐ 이름 */
-.sheet .fields > .field.is-check { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; padding: 0 12px; }
-.sheet .fields > .field.is-check > span { background: transparent; border: 0; padding: 0; font-weight: 500; justify-content: flex-start; }
-.sheet .fields > .field.is-check > input { margin: 0; }
-
-/* 입력칸·계산값: 상자 없이 셀 안에 글자만 (편집할 때는 아주 옅은 바탕) */
-.sheet input:not([type="checkbox"]):not([type="color"]), .sheet select, .sheet textarea {
-  border: 0; border-radius: 2px; box-shadow: none; padding: 5px 6px; background: color-mix(in srgb, var(--ink) 2.5%, transparent);
-}
-.sheet input[readonly], .sheet textarea[readonly], .sheet select:disabled { background: transparent; }
-.sheet input:not([type="checkbox"]):focus, .sheet select:focus, .sheet textarea:focus {
-  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; background: var(--card);
-}
-.sheet output.computed { background: transparent; border-radius: 0; padding: 4px 2px; min-width: 0; font-size: 1.0625rem; font-weight: 700; text-align: center; }
-.sheet .fields > .field > output.computed, .sheet .fields > .field > input[type="number"] { font-size: 1.125rem; font-weight: 700; text-align: center; }
-.sheet .read-text { padding: 4px 2px; }
-/* 숫자 / 최대 */
-.sheet .with-max { gap: 4px; }
-.sheet .with-max > .slash { color: var(--muted); font-size: 0.8125rem; }
-.sheet .with-max > output.computed { font-size: 0.875rem; font-weight: 600; color: var(--muted); flex: 0 0 auto; }
-/* 한 칸에 숫자 여러 개: 큰 숫자 옆에 붙인 숫자를 작게 위아래로 */
-.sheet .multi-num { display: grid; grid-template-columns: minmax(0, 1fr) minmax(2.6em, auto); gap: 0; align-items: stretch; flex-wrap: nowrap; }
-.sheet .fields > .field.has-parts > .multi-num { align-self: stretch; margin: 0; }
-.sheet .multi-num > .part-sep { display: none; }
-.sheet .multi-num > .part { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.sheet .multi-num > .part:first-child { grid-column: 1; grid-row: 1 / span 6; padding: 4px 8px; }
-.sheet .multi-num > .part:first-child :is(input, output) { font-size: 1.25rem; font-weight: 800; text-align: center; }
-.sheet .multi-num > .part:not(:first-child) { grid-column: 2; border-left: 1px solid var(--s-soft); padding: 1px 4px; }
-.sheet .multi-num > .part:nth-child(n+4) { border-top: 1px solid var(--s-soft); }
-.sheet .multi-num > .part:not(:first-child) :is(input, output) { font-size: 0.75rem; font-weight: 600; padding: 1px 2px; text-align: right; color: var(--muted); }
-.sheet .multi-num > .part small { font-size: 0.625rem; text-align: center; color: var(--muted); }
-
-/* 숨긴 칸 보기 · 표 아래 버튼 같은 카드 속 나머지 */
-.sheet .folded-fields { margin: 0; padding: 6px 12px 8px; border-top: 1px dashed var(--s-soft); }
-.sheet .folded-fields .fields { border: 1px solid var(--s-soft); }
-.sheet > .card > :is(.list-wrap, .skill-grid) { flex: 1 1 auto; }
-.sheet > .card > .add-row, .sheet > .card .add-row { margin: 8px 12px 10px; width: calc(100% - 24px); border-radius: 3px; }
-.sheet > .card > p, .sheet > .card > .muted { margin: 8px 12px; }
-
-/* 표: 머리글은 회색 칸, 칸마다 얇은 선 */
-.sheet table.list { border-collapse: collapse; border-style: hidden; }
-.sheet table.list th {
-  background: var(--s-head); color: var(--ink); font-size: 0.8125rem; font-weight: 700; text-align: center;
-  padding: 6px 6px; border: 1px solid var(--s-soft);
-}
-.sheet table.list td { border: 1px solid var(--s-soft); padding: 2px 6px; }
-.sheet table.list td output.computed { font-size: 0.9375rem; }
-.sheet table.list td input[type="checkbox"] { display: block; margin: 0 auto; }
-.sheet table.list tfoot .quick-add td { border-top: 1px dashed var(--s-soft); padding: 4px 6px; }
-
-/* 특기표: 진한 회색 머리글, 얇은 선 */
-.sheet .skill-grid { gap: 0; }
-.sheet .skill-grid > :not(.grid-wrap) { margin: 6px 12px; }
-.sheet .grid-table { --grid-line: var(--s-soft); }
-.sheet .grid-table { border-style: hidden; }
-.sheet .grid-table thead th { background: var(--s-dark); color: var(--card); border-color: var(--s-dark); }
-.sheet .grid-table .corner, .sheet .grid-table .row-h { background: var(--s-head); color: var(--ink); border-color: var(--s-soft); }
-.sheet .grid-table .gtog { color: var(--card); border-color: color-mix(in srgb, var(--card) 50%, transparent); }
-.sheet .grid-table .gtog.on { background: var(--card); color: var(--ink); }
-.sheet .grid-table .cell { background: var(--card); }
-.sheet .grid-table .cell .val { color: var(--ink); font-weight: 600; }
-.sheet .grid-table .cell.learned { background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
-.sheet .grid-table .cell.learned .val { color: var(--accent); font-weight: 800; }
-
-/* 편집기 배치 편집 화면에서도 같은 모양 (배치용 점선만 칸 안쪽으로) */
-.cv-arrange .sheet .fields.canvas > .field { outline-offset: -2px; border-radius: 0; }
-.sheet input:not([type="checkbox"]):not([type="color"])[readonly], .sheet textarea[readonly], .sheet select:disabled { background: transparent; }
-.sheet table.list td input[type="checkbox"] { min-width: 0; width: 18px; height: 18px; }
-.sheet .multi-num { grid-auto-rows: 1fr; }
-.sheet .multi-num > .part:first-child { grid-row: 1 / span 1; }
-.sheet .multi-num:has(> .part:nth-child(5)) > .part:first-child { grid-row: 1 / span 2; }
-.sheet .multi-num:has(> .part:nth-child(7)) > .part:first-child { grid-row: 1 / span 3; }
-.sheet .multi-num:has(> .part:nth-child(9)) > .part:first-child { grid-row: 1 / span 4; }
-.sheet .multi-num > .part:not(:first-child) { justify-content: center; }
-.sheet .fields > .field > span { box-shadow: inset 0 -1px 0 var(--s-soft); }
-
-/* 특기표 진한 머리글 위 글자는 흰색 */
-.sheet .grid-table thead th { color: #fff; }
-.sheet .grid-table .gtog { color: #fff; border-color: rgba(255, 255, 255, .5); }
-.sheet .grid-table .gtog.on { background: #fff; color: var(--s-dark); }
-
 /* 체크 상자는 칸이 넓어져도 늘 정사각형 */
 input[type="checkbox"] { flex: 0 0 auto; min-width: 0; max-width: none; aspect-ratio: 1 / 1; }
 table.list td input[type="checkbox"], .with-max input[type="checkbox"], .field-toggle-body input[type="checkbox"],
@@ -1072,3 +936,19 @@ input[type="checkbox"] { padding: 0; }
 .card-ghost.row-item { border: 1px solid var(--accent); border-radius: 8px; }
 .data-group .row-list { margin-top: 6px; }
 @media (max-width: 560px) { .row-meta { display: none; } }
+
+/* ================= 시트 카드 제목: 메인 색 파스텔 띠 (가운데 정렬) ================= */
+.sheet > .card { overflow: hidden; }
+.sheet > .card > h2, .sheet > .card > details { max-width: none; }
+.sheet > .card > details { margin-left: -20px; margin-right: -20px; padding-left: 20px; padding-right: 20px; }
+.sheet > .card > details > summary { margin-left: -20px; margin-right: -20px; }
+.sheet > .card > h2, .sheet > .card > details > summary {
+  margin: -18px -20px 14px; padding: 9px 14px; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  text-align: center; font-size: 0.9375rem; font-weight: 800; letter-spacing: .03em; color: var(--ink);
+}
+.sheet > .card > details > summary { justify-content: center; position: relative; }
+.sheet > .card > details > summary h2 { margin: 0; padding: 0; border: 0; font-size: inherit; font-weight: inherit; }
+.sheet > .card > details > summary::after { position: absolute; right: 14px; }
+.sheet > .card > details:not([open]) > summary { margin-bottom: -18px; border-bottom: 0; }
+.sheet .toggle-section .toggle-hint, .sheet .folded-section > summary .muted { position: absolute; left: 14px; }
