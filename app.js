@@ -291,6 +291,7 @@
     if (!config.token || !config.owner || !config.repo) return showSetup();
     const hash = state.hash;
     if (hash === '/setup') return showSetup();
+    if (hash === '/stats') return showStats();
     const m = hash.match(/^\/c\/([^/]+)(?:\/(.+))?$/);
     if (m) return showCharacter(decodeURIComponent(m[1]), m[2] ? decodeURIComponent(m[2]) : null);
     for (const r of routes) if (r.match(hash)) return r.show(hash);
@@ -575,7 +576,7 @@
   }
 
   // ---------------- 홈: 캐릭터 목록 ----------------
-  const homeFilter = { q: '', rules: new Set(), hair: new Set(), eye: new Set() }; // 화면을 오가도 필터 유지
+  const homeFilter = { q: '' }; // 화면을 오가도 검색어 유지
   async function showHome() {
     loading();
     try {
@@ -611,39 +612,10 @@
       const grid = h('div', { class: 'char-list' });
       const filterBar = h('div', { class: 'filter-bar' });
       const f = homeFilter;
-      const eyesOf = c => [c.colors && c.colors.eye1, c.colors && c.colors.eye2].filter(Boolean);
-      // 같은 묶음 안에서는 "하나라도", 묶음끼리는 "모두" 맞는 캐릭터
-      const passes = (c, skip) =>
-        (skip === 'q' || !f.q || String(c.name || '').toLowerCase().includes(f.q.toLowerCase())) &&
-        (skip === 'rules' || !f.rules.size || [...f.rules].some(k => tplKeysOf(c).includes(k))) &&
-        (skip === 'hair' || !f.hair.size || (c.colors && f.hair.has(c.colors.hair))) &&
-        (skip === 'eye' || !f.eye.size || eyesOf(c).some(e => f.eye.has(e)));
+      // 룰·머리색·눈 색 필터는 "통계" 메뉴로 옮겼고, 여기서는 이름 검색만
+      const passes = c => !f.q || String(c.name || '').toLowerCase().includes(f.q.toLowerCase());
       function drawFilters() {
-        const ruleKeys = Object.keys(templates).filter(k => chars.some(c => tplKeysOf(c).includes(k)));
-        const count = (group, test) => chars.filter(c => passes(c, group) && test(c)).length;
-        const toggle = (set, v) => () => { if (set.has(v)) set.delete(v); else set.add(v); draw(); };
-        const swatchRow = (group, set, test) => MUNSELL.map(([code, name, hex]) => {
-          const n = count(group, c => test(c, code));
-          if (!n && !set.has(code)) return null;
-          const b = h('button', { type: 'button', class: 'swatch-chip' + (set.has(code) ? ' on' : ''), title: name, onclick: toggle(set, code) },
-            h('span', { class: 'color-dot' }), name, h('small', {}, n));
-          b.firstChild.style.background = hex;
-          return b;
-        });
-        const groups = [
-          ruleKeys.length ? ['룰', ruleKeys.map(k => {
-            const t = templates[k];
-            const b = h('button', { type: 'button', class: 'filter-chip' + (f.rules.has(k) ? ' on' : ''), onclick: toggle(f.rules, k) },
-              t.rule || k, h('small', {}, count('rules', c => tplKeysOf(c).includes(k))));
-            b.style.setProperty('--accent', t.accent || '');
-            return b;
-          })] : null,
-          ['머리색', swatchRow('hair', f.hair, (c, code) => c.colors && c.colors.hair === code)],
-          ['눈 색', swatchRow('eye', f.eye, (c, code) => eyesOf(c).includes(code))],
-        ].filter(g => g && g[1].some(Boolean));
-        const active = f.rules.size + f.hair.size + f.eye.size;
-        filterBar.replaceChildren(...listTools(prefs, SORTS, () => { saveListPrefs('characters', prefs); draw(); }), ...groups.map(([label, items]) => h('div', { class: 'filter-group' }, h('span', { class: 'filter-label' }, label), items)),
-          ...(active ? [h('button', { type: 'button', class: 'ghost small-btn', onclick: () => { f.rules.clear(); f.hair.clear(); f.eye.clear(); draw(); } }, '필터 지우기')] : []));
+        filterBar.replaceChildren(...listTools(prefs, SORTS, () => { saveListPrefs('characters', prefs); draw(); }));
       }
       function draw() {
         f.q = search.value.trim();
@@ -692,6 +664,87 @@
           h('button', { class: 'primary', onclick: () => { newForm.hidden = false; nameInput.focus(); } }, '+ 새 캐릭터')),
         oldSheets.length ? migrationBanner(oldSheets) : null,
         newForm, filterBar, grid);
+    } catch (e) { failed(e); }
+  }
+
+  // ---------------- 통계 ----------------
+  // 룰별 · 머리색별 · 눈 색별 캐릭터 수. 항목을 누르면 그 캐릭터들이 아래에 나옴
+  async function showStats() {
+    loading();
+    try {
+      const [templates, chars, order] = await Promise.all([loadTemplates(), loadCharacters(), loadOrder()]);
+      const tplOrder = applyOrder(Object.keys(templates), order.templates);
+      const sheetCount = chars.reduce((n, c) => n + Object.keys(c.sheets || {}).length, 0);
+      const shared = chars.filter(c => Object.values(c.sheets || {}).some(sh => sh.share && sh.share.gistId)).length;
+      const eyesOf = c => [...new Set([c.colors && c.colors.eye1, c.colors && c.colors.eye2].filter(Boolean))];
+      let picked = null; // { title, list }
+      const detail = h('section', { class: 'card stats-detail', hidden: true });
+      function pick(title, list) {
+        picked = picked && picked.title === title ? null : { title, list };
+        draw();
+        if (picked) detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      const max = arr => Math.max(1, ...arr.map(x => x.n));
+      function barList(items, unit) {
+        if (!items.length) return h('p', { class: 'muted small' }, '아직 없어요.');
+        const m = max(items);
+        return h('div', { class: 'stat-bars' }, items.map(it => {
+          const bar = h('span', { class: 'stat-bar' }); bar.style.width = `${Math.max(3, (it.n / m) * 100)}%`;
+          if (it.color) bar.style.background = it.color;
+          const dot = it.dot ? h('span', { class: 'color-dot' }) : null;
+          if (dot) dot.style.background = it.dot;
+          const row = h('button', { type: 'button', class: 'stat-row' + (picked && picked.title === it.title ? ' on' : ''), onclick: () => pick(it.title, it.list) },
+            h('span', { class: 'stat-name' }, dot, it.label),
+            h('span', { class: 'stat-track' }, bar),
+            h('span', { class: 'stat-n' }, `${it.n}${unit}`));
+          if (it.accent) row.style.setProperty('--accent', it.accent);
+          return row;
+        }));
+      }
+      function colorItems(kind, test) {
+        return MUNSELL.map(([code, name, hex]) => {
+          const list = chars.filter(c => test(c, code));
+          return { title: `${kind}: ${name}`, label: name, n: list.length, list, dot: hex, color: hex };
+        }).filter(it => it.n).sort((a, b) => b.n - a.n);
+      }
+      function draw() {
+        const ruleItems = tplOrder.filter(k => !templates[k].error).map(k => {
+          const list = chars.filter(c => tplKeysOf(c).includes(k));
+          const sheets = chars.reduce((n, c) => n + sheetsOfTpl(c, k).length, 0);
+          return { title: `룰: ${templates[k].rule || k}`, label: templates[k].rule || k, n: list.length, sheets, list, accent: templates[k].accent || '' };
+        }).filter(it => it.n).sort((a, b) => b.n - a.n);
+        const noSheet = chars.filter(c => !tplKeysOf(c).length);
+        if (noSheet.length) ruleItems.push({ title: '룰: 시트 없음', label: '시트 없음', n: noSheet.length, list: noSheet, color: 'var(--muted)' });
+        const hair = colorItems('머리색', (c, code) => c.colors && c.colors.hair === code);
+        const noHair = chars.filter(c => !(c.colors && c.colors.hair));
+        if (noHair.length) hair.push({ title: '머리색: 정하지 않음', label: '정하지 않음', n: noHair.length, list: noHair, color: 'var(--muted)' });
+        const eye = colorItems('눈 색', (c, code) => eyesOf(c).includes(code));
+        const noEye = chars.filter(c => !eyesOf(c).length);
+        if (noEye.length) eye.push({ title: '눈 색: 정하지 않음', label: '정하지 않음', n: noEye.length, list: noEye, color: 'var(--muted)' });
+        summary.replaceChildren(
+          ...[['캐릭터', `${chars.length}명`], ['시트', `${sheetCount}장`], ['쓰는 룰', `${ruleItems.filter(x => x.label !== '시트 없음').length}개`], ['공유 중인 캐릭터', `${shared}명`]]
+            .map(([k, v]) => h('div', { class: 'stat-tile' }, h('span', { class: 'muted small' }, k), h('strong', {}, v))));
+        groups.replaceChildren(
+          h('section', { class: 'card' }, h('h2', {}, '룰별 캐릭터'), barList(ruleItems, '명'),
+            ruleItems.some(x => x.sheets > x.n) ? h('p', { class: 'muted small' }, '한 캐릭터가 같은 룰로 시트를 여러 장 가져도 1명으로 세요.') : null),
+          h('section', { class: 'card' }, h('h2', {}, '머리색'), barList(hair, '명')),
+          h('section', { class: 'card' }, h('h2', {}, '눈 색'), barList(eye, '명'),
+            h('p', { class: 'muted small' }, '두 눈의 색이 다르면 두 색 모두에 1명씩 세요.')));
+        detail.hidden = !picked;
+        if (picked) {
+          detail.replaceChildren(
+            h('div', { class: 'row' }, h('h2', { class: 'grow' }, `${picked.title} · ${picked.list.length}명`),
+              h('button', { type: 'button', class: 'ghost small-btn', onclick: () => { picked = null; draw(); } }, '닫기')),
+            h('div', { class: 'stat-chars' }, picked.list.map(c => h('a', { class: 'stat-char', href: `#/c/${encodeURIComponent(c.id)}` },
+              h('strong', {}, c.name || '(이름 없음)'), colorDots(c.colors)))));
+        }
+      }
+      const summary = h('div', { class: 'stat-tiles' });
+      const groups = h('div', { class: 'stat-groups' });
+      draw();
+      show(h('div', { class: 'toolbar' }, h('h1', {}, '통계')),
+        h('p', { class: 'muted' }, '룰·머리색·눈 색별로 캐릭터가 몇 명인지 보여 줘요. 항목을 누르면 해당하는 캐릭터가 나와요.'),
+        summary, groups, detail);
     } catch (e) { failed(e); }
   }
 
