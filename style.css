@@ -952,3 +952,40 @@ input[type="checkbox"] { padding: 0; }
 .sheet > .card > details > summary::after { position: absolute; right: 14px; }
 .sheet > .card > details:not([open]) > summary { margin-bottom: -18px; border-bottom: 0; }
 .sheet .toggle-section .toggle-hint, .sheet .folded-section > summary .muted { position: absolute; left: 14px; }
+
+/* ================= 표: 세로 줄 · 가운데 머리글 · 열 정렬 · 열 너비 · 줄 높이 통일 ================= */
+table.list.fixed-cols { table-layout: fixed; width: 100%; }
+table.list th, table.list td { border-left: 1px solid var(--line); }
+table.list th:first-child, table.list td:first-child { border-left: 0; }
+table.list th { text-align: center; vertical-align: middle; padding: 6px 6px; }
+table.list th.row-del, table.list td.row-del { border-left-color: transparent; }
+table.list td { vertical-align: middle; padding: 4px 6px; }
+/* 줄 높이: 글자가 있든 없든, 빈 표라도 같은 높이 */
+table.list tbody tr { height: 48px; }
+table.list.fixed-cols td input:not([type="checkbox"]), table.list.fixed-cols td select, table.list.fixed-cols td textarea { width: 100%; min-width: 0; }
+table.list.fixed-cols td .cell-max { min-width: 0; }
+/* 열 정렬 (왼쪽·가운데·오른쪽) */
+table.list td.al-left, table.list td.al-left :is(input, textarea, select, output, .linked-cell) { text-align: left; }
+table.list td.al-center, table.list td.al-center :is(input, textarea, select, output, .linked-cell) { text-align: center; }
+table.list td.al-right, table.list td.al-right :is(input, textarea, select, output, .linked-cell) { text-align: right; }
+table.list td.al-left > :is(.with-max, .linked-edit) { justify-content: flex-start; }
+table.list td.al-center > :is(.with-max, .linked-edit) { justify-content: center; }
+table.list td.al-right > :is(.with-max, .linked-edit) { justify-content: flex-end; }
+table.list td.al-left > input[type="checkbox"] { display: block; margin: 0 auto 0 0; }
+table.list td.al-center > input[type="checkbox"] { display: block; margin: 0 auto; }
+table.list td.al-right > input[type="checkbox"] { display: block; margin: 0 0 0 auto; }
+.col-look { gap: 8px; }
+.col-look .mini-field select { min-width: 92px; }
+
+/* ================= 숫자 / 최대: "0 / 0"처럼 붙여서 가운데에 ================= */
+.with-max { justify-content: center; }
+.with-max > input, .with-max > input[readonly] {
+  flex: 0 1 auto; width: 6ch; min-width: 4ch; max-width: 12ch; field-sizing: content; text-align: center;
+}
+.with-max > output.computed { flex: 0 0 auto; }
+table.list td .cell-max > input { flex: 0 1 auto; width: 6ch; min-width: 4ch; }
+.with-max:has(output.computed) > input, .with-max:has(output.computed) > input[readonly] { flex-grow: 0; }
+@supports (field-sizing: content) {
+  .with-max > input, .with-max > input[readonly], table.list td .cell-max > input { width: auto; }
+}
+table.list.is-editing tbody tr { height: 52px; }

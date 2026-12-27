@@ -664,6 +664,13 @@
           ? '기본 최대값 (선택 · 줄마다 비워 두면 이 값. 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'
           : '최대값 표시 (선택 · 숫자나 수식, 같은 줄의 다른 열도 쓸 수 있어요)'),
           formulaInput(c, 'max', { list: l, col: c, prop: 'max', optional: true }, '예: 10 또는 기본 * 2')) : null,
+        h('div', { class: 'row tight col-look' },
+          h('label', { class: 'mini-field' }, h('span', {}, '정렬'),
+            h('select', { onchange: e => { if (e.target.value) c.align = e.target.value; else delete c.align; changed(); } },
+              [['', '자동'], ['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, t]) => h('option', { value: v, selected: (c.align || '') === v }, t)))),
+          h('label', { class: 'mini-field' }, h('span', {}, '열 너비'),
+            h('select', { onchange: e => { if (e.target.value === 'normal') delete c.width; else c.width = e.target.value; changed(); } },
+              [['narrow', '좁게'], ['normal', '보통'], ['wide', '넓게']].map(([v, t]) => h('option', { value: v, selected: (c.width || 'normal') === v }, t))))),
         kind === 'select' ? h('label', { class: 'mini-field' }, h('span', {}, '선택지 (쉼표로 구분)'),
           h('input', { value: (c.options || []).join(', '), placeholder: '예: 주동작, 보조동작, 상시', oninput: e => {
             c.options = e.target.value.split(',').map(x => x.trim()).filter(Boolean); changed();

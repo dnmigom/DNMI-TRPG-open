@@ -1616,12 +1616,12 @@
       }
       function drawRows() {
         tbody.replaceChildren(...rows.map((row, i) => h('tr', {},
-          cols.map(c => h('td', { 'data-label': c.label || c.id, 'data-ref': c.id, 'data-list': s.id },
+          cols.map(c => h('td', { class: c.align ? `al-${c.align}` : null, 'data-label': c.label || c.id, 'data-ref': c.id, 'data-list': s.id },
             cell(c, row, i))),
           readonly ? null : h('td', { class: 'row-del' },
             h('button', { type: 'button', class: 'ghost', title: '이 줄 삭제',
               onclick: () => { rows.splice(i, 1); if (onChange) onChange(); draw(); } }, '×')))));
-        if (!rows.length && !(link && !readonly)) tbody.append(h('tr', {}, h('td', { colspan: cols.length + 1, class: 'muted center' }, '비어 있어요')));
+        if (!rows.length && !(link && !readonly)) tbody.append(h('tr', { class: 'empty-row' }, h('td', { colspan: cols.length + 1, class: 'muted center' }, '비어 있어요')));
       }
       listUpdaters.push(drawRows);
       drawRows();
@@ -1649,11 +1649,30 @@
       }
       return h('div', { class: 'list-wrap' },
         link && !readonly ? h('datalist', { id: listId }, [...link.map.keys()].map(k => h('option', { value: k }))) : null,
-        h('table', { class: 'list' },
-          h('thead', {}, h('tr', {}, cols.map(c => h('th', {}, c.label || c.id)), readonly ? null : h('th'))),
+        listTable(cols, readonly,
+          h('thead', {}, h('tr', {}, cols.map(c => h('th', {}, c.label || c.id)), readonly ? null : h('th', { class: 'row-del' }))),
           tbody, quick),
         readonly ? null : h('button', { type: 'button', class: 'add-row',
           onclick: () => { rows.push({}); if (onChange) onChange(); draw(); } }, '+ 줄 추가'));
+    }
+
+    // 표: 열 너비(좁게·보통·넓게)를 비율로 나눔. 화면이 좁으면 옆으로 밀어서 봄
+    function listTable(cols, readonly, ...parts) {
+      const W = { narrow: 1, normal: 2, wide: 4 }, MIN = { narrow: 64, normal: 110, wide: 200 };
+      const w = c => W[c.width] || W.normal;
+      const sum = cols.reduce((a, c) => a + w(c), 0) || 1;
+      const del = readonly ? 0 : 40;
+      // 비율은 %로 (편집할 때는 맨 끝 삭제 칸 40px만큼 조금 덜어 냄)
+      const share = readonly ? 100 : 96;
+      const table = h('table', { class: 'list fixed-cols' + (readonly ? '' : ' is-editing') },
+        h('colgroup', {}, cols.map(c => {
+          const col = h('col', {});
+          col.style.width = `${(share * w(c) / sum).toFixed(3)}%`;
+          return col;
+        }), readonly ? null : h('col', { style: `width:${del}px` })),
+        ...parts);
+      table.style.minWidth = cols.reduce((a, c) => a + (MIN[c.width] || MIN.normal), del) + 'px';
+      return table;
     }
 
     // 특기표(격자): 습득 체크 → 가까운 습득 칸에서부터 거리만큼 달성치가 올라감
