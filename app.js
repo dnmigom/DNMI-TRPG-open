@@ -1,5 +1,5 @@
 /*
- * app.js — 단미 TRPG 시트 보관함
+ * app.js — TRPG 캐릭터 시트 보관함
  * - 캐릭터:   비공개 저장소의 characters/*.json (캐릭터 하나에 룰별 시트 여러 장)
  * - 인장:     비공개 저장소의 images/<캐릭터id>/ (또는 바깥 이미지 주소)
  * - 룰별 틀:  비공개 저장소의 templates/*.json
@@ -869,7 +869,7 @@
         } }, '추가'));
       const l = list(current), idx = im ? l.indexOf(im) : -1;
       const move = d => { const j = idx + d; if (j < 0 || j >= l.length) return; l.splice(idx, 1); l.splice(j, 0, im); edit.onChange(); drawAll(); };
-      controls.replaceChildren(file,
+      controls.replaceChildren(...[file,
         h('div', { class: 'row tight' },
           h('button', { type: 'button', onclick: () => file.click() }, `+ ${kindLabel(current)} 파일 추가`),
           h('button', { type: 'button', onclick: () => { urlBox.hidden = !urlBox.hidden; if (!urlBox.hidden) urlInput.focus(); } }, '+ 주소로 추가')),
@@ -895,7 +895,7 @@
               pick[current] = (l[Math.min(idx, l.length - 1)] || {}).id;
               edit.onChange(); drawAll();
             } }, '이 이미지 지우기'))) : null,
-        h('p', { class: 'muted small' }, '종류마다 여러 장 넣을 수 있어요. 저장을 눌러야 반영되고, 큰 이미지는 자동으로 줄여서 저장해요.'));
+        h('p', { class: 'muted small' }, '종류마다 여러 장 넣을 수 있어요. 저장을 눌러야 반영되고, 큰 이미지는 자동으로 줄여서 저장해요.')].filter(Boolean));
     }
     function drawAll() { drawTabs(); drawFrame(); drawStrip(); drawControls(); }
     drawAll();
@@ -1901,14 +1901,15 @@
   const byName = (a, b) => String(a || '').localeCompare(String(b || ''), 'ko', { numeric: true });
 
   // 정렬 · 카드 크기 고르는 줄 (필터 막대 안에 들어감)
-  function listTools(prefs, sorts, onChange) {
+  // noSize: 리스트형 목록(시트 템플릿·데이터)은 카드 크기 고르기 없음
+  function listTools(prefs, sorts, onChange, { noSize } = {}) {
     const chip = (on, label, click) => h('button', { type: 'button', class: 'filter-chip' + (on ? ' on' : ''), onclick: click }, label);
     return [
       h('div', { class: 'filter-group' }, h('span', { class: 'filter-label' }, '정렬'),
         sorts.map(([id, label]) => chip(prefs.sort === id, label, () => { prefs.sort = id; onChange(); }))),
-      h('div', { class: 'filter-group' }, h('span', { class: 'filter-label' }, '카드 크기'),
+      noSize ? null : h('div', { class: 'filter-group' }, h('span', { class: 'filter-label' }, '카드 크기'),
         CARD_SIZES.map(([id, label]) => chip(prefs.size === id, label, () => { prefs.size = id; onChange(); }))),
-    ];
+    ].filter(Boolean);
   }
 
   // 카드를 꾹 눌러서(0.4초) 끌어다 놓기. 카드마다 data-key가 있어야 함. onDrop(새 순서의 키 배열)

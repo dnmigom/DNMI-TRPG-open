@@ -67,28 +67,33 @@
       const sortedKeys = () => prefs.sort === 'name'
         ? [...customKeys()].sort((a, b) => A.byName(templates[a].rule || a, templates[b].rule || b)) : customKeys();
       const bar = h('div', { class: 'filter-bar' });
-      const list = h('div', { class: 'sheet-list' });
+      const list = h('div', { class: 'row-list' });
       async function dropped(keys) {
         order.templates = keys;
         if (prefs.sort !== 'custom') { prefs.sort = 'custom'; A.saveListPrefs('templates', prefs); A.toast('정렬을 "직접 배치"로 바꿨어요.'); }
         draw();
         try { await A.saveOrder('templates', keys); } catch (e) { A.toast('순서를 저장하지 못했어요: ' + e.message, true); }
       }
+      // 리스트형: [색 점] 이름 · 설명 · 카드 수 …… [편집] [복제]
       function card(k) {
         const t = templates[k];
-        const c = h('div', { class: 'sheet-card', 'data-key': k },
-          h('strong', {}, t.rule || k),
-          h('span', { class: 'muted' }, t.error || t.description || ''),
-          h('div', { class: 'row' },
+        const n = (t.sections || []).length;
+        const c = h('div', { class: 'row-item' + (t.error ? ' has-error' : ''), 'data-key': k },
+          h('span', { class: 'row-dot', 'aria-hidden': 'true' }),
+          h('a', { class: 'row-main', href: `#/template/${encodeURIComponent(k)}` },
+            h('strong', {}, t.rule || k),
+            h('span', { class: 'muted small' }, t.error || t.description || '')),
+          h('span', { class: 'row-meta muted small' }, t.error ? '' : `카드 ${n}개`),
+          h('div', { class: 'row-actions' },
             h('a', { class: 'button-link', href: `#/template/${encodeURIComponent(k)}` }, '편집'),
             h('a', { class: 'button-link', href: `#/template/new?from=${encodeURIComponent(k)}` }, '복제')));
         c.style.setProperty('--accent', t.accent || '');
         return c;
       }
       function draw() {
-        bar.replaceChildren(...A.listTools(prefs, SORTS, () => { A.saveListPrefs('templates', prefs); draw(); }));
+        bar.replaceChildren(...A.listTools(prefs, SORTS, () => { A.saveListPrefs('templates', prefs); draw(); }, { noSize: true }));
         const keys = sortedKeys();
-        list.className = `sheet-list size-${prefs.size}`;
+        list.className = 'row-list';
         list.replaceChildren(...(keys.length ? keys.map(card) : [h('p', { class: 'muted' }, '아직 템플릿이 없어요.')]));
         A.sortableCards(list, dropped);
       }
@@ -96,7 +101,7 @@
       A.show(
         h('div', { class: 'toolbar' }, h('h1', {}, '시트 템플릿'),
           h('button', { class: 'primary', onclick: () => A.go('/template/new') }, '+ 새 시트 템플릿')),
-        h('p', { class: 'muted' }, '룰마다 시트에 들어갈 칸과 계산식을 정해 두는 곳이에요. 비슷한 룰은 "복제"해서 고치면 편해요. 카드를 꾹 누르면 순서를 바꿀 수 있어요.'),
+        h('p', { class: 'muted' }, '룰마다 시트에 들어갈 칸과 계산식을 정해 두는 곳이에요. 비슷한 룰은 "복제"해서 고치면 편해요. 줄을 꾹 누르면 순서를 바꿀 수 있어요.'),
         bar, list);
     } catch (e) { A.failed(e); }
   }

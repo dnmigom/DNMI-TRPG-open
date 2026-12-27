@@ -60,22 +60,26 @@
         draw();
         try { await A.saveOrder('datasets', next); } catch (e) { A.toast('순서를 저장하지 못했어요: ' + e.message, true); }
       }
+      // 리스트형: [색 점] 이름 · 항목 구성 …… 룰 · 개수
       function card(k) {
         const d = datasets[k];
-        const c = h('a', { class: 'sheet-card', 'data-key': k, href: `#/data/${encodeURIComponent(k)}` },
-          h('strong', {}, d.name || k),
-          h('span', { class: 'muted' }, d.error || `${prefs.sort === 'rule' ? '' : groupOf(d) + ' · '}${(d.entries || []).length}개 · ${(d.fields || []).map(f => f.label || f.id).join(' / ')}`));
+        const c = h('a', { class: 'row-item' + (d.error ? ' has-error' : ''), 'data-key': k, href: `#/data/${encodeURIComponent(k)}` },
+          h('span', { class: 'row-dot', 'aria-hidden': 'true' }),
+          h('span', { class: 'row-main' },
+            h('strong', {}, d.name || k),
+            h('span', { class: 'muted small' }, d.error || (d.fields || []).map(f => f.label || f.id).join(' / '))),
+          h('span', { class: 'row-meta muted small' }, d.error ? '' : `${prefs.sort === 'rule' ? '' : groupOf(d) + ' · '}${(d.entries || []).length}개`));
         const t = d.rule && templates[d.rule];
         c.style.setProperty('--accent', (t && t.accent) || '');
         return c;
       }
       const listEl = keys => {
-        const el = h('div', { class: `sheet-list size-${prefs.size}` }, keys.map(card));
+        const el = h('div', { class: 'row-list' }, keys.map(card));
         lists.push(el);
         return A.sortableCards(el, dropped);
       };
       function draw() {
-        bar.replaceChildren(...A.listTools(prefs, SORTS, () => { A.saveListPrefs('datasets', prefs); draw(); }));
+        bar.replaceChildren(...A.listTools(prefs, SORTS, () => { A.saveListPrefs('datasets', prefs); draw(); }, { noSize: true }));
         const keys = sortedKeys();
         lists = [];
         if (!keys.length) return body.replaceChildren(h('p', { class: 'muted' }, '아직 데이터가 없어요.'));
@@ -89,7 +93,7 @@
       A.show(
         h('div', { class: 'toolbar' }, h('h1', {}, '데이터'),
           h('button', { class: 'primary', onclick: () => A.go('/data/new') }, '+ 새 데이터')),
-        h('p', { class: 'muted' }, '스킬·아이템·주문처럼 여러 캐릭터가 같이 쓰는 데이터를 룰별로 모아 두는 곳이에요. 템플릿의 표에 연결하면 이름만 입력해도 나머지 내용이 채워져요. 카드를 꾹 누르면 순서를 바꿀 수 있어요.'),
+        h('p', { class: 'muted' }, '스킬·아이템·주문처럼 여러 캐릭터가 같이 쓰는 데이터를 룰별로 모아 두는 곳이에요. 템플릿의 표에 연결하면 이름만 입력해도 나머지 내용이 채워져요. 줄을 꾹 누르면 순서를 바꿀 수 있어요.'),
         bar, body);
     } catch (e) { A.failed(e); }
   }
