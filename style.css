@@ -989,3 +989,26 @@ table.list td .cell-max > input { flex: 0 1 auto; width: 6ch; min-width: 4ch; }
   .with-max > input, .with-max > input[readonly], table.list td .cell-max > input { width: auto; }
 }
 table.list.is-editing tbody tr { height: 52px; }
+
+/* ================= 글자는 기본적으로 세로 가운데에 =================
+   글꼴마다 위아래 여백이 달라서 글자가 아래로 치우쳐 보일 수 있음 → 줄 높이를 정해 위아래 여백을 같게 */
+:root { line-height: 1.4; }
+th, td { vertical-align: middle; }
+table.list th { line-height: 1.3; padding: 7px 6px; }
+table.list td, .grid-table th, .grid-table td { line-height: 1.3; }
+button, .button-link, .filter-chip, .rule-tab, .sheet-tab, .portrait-tab, .badge { align-items: center; }
+button:not([class*="grid"]):not(.import-item) { line-height: 1.3; }
+.card h2, .sheet > .card > h2, .sheet > .card > details > summary { line-height: 1.3; }
+.field > span, .mini-field > span, .filter-label, .row-main, .row-meta { line-height: 1.35; }
+input, select, textarea, output { line-height: 1.35; }
+table.list tbody tr { height: 50px; } table.list.is-editing tbody tr { height: 52px; }
+table.list td > input[type="checkbox"] { display: block; vertical-align: middle; }
+table.list td > textarea, table.list td > input:not([type="checkbox"]), table.list td > select { display: block; vertical-align: middle; }
+
+/* ================= 글자 굵기·크기: 카드 제목과 표 열 제목은 굵게, 칸 이름은 카드 제목보다 2pt 작게 ================= */
+.sheet { --card-title-size: 0.9375rem; }
+.sheet > .card > h2, .sheet > .card > details > summary, .sheet > .card > details > summary h2 { font-weight: 700; font-size: var(--card-title-size); }
+.sheet table.list th, .sheet .grid-table thead th { font-weight: 700; }
+.sheet .field > span, .sheet .field.is-check > span, .sheet .field-toggle > .field-toggle-name, .sheet .fields.stack .field:not(.is-check) > span {
+  font-size: calc(var(--card-title-size) - 2pt);
+}
